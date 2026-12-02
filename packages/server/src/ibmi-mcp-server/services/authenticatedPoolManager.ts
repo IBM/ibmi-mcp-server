@@ -24,6 +24,7 @@ import {
 } from "./baseConnectionPool.js";
 import { SqlToolSecurityConfig } from "@/ibmi-mcp-server/schemas/index.js";
 import { config } from "@/config/index.js";
+import { mapepireCaPemFromEnv } from "../utils/mapepirePoolTls.js";
 
 /**
  * Pool configuration options for authenticated sessions
@@ -108,13 +109,17 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
         // Store credentials mapping for this token
         this.credentialsMap.set(token, credentials);
 
+        const ignoreUnauthorized = !credentials.rejectUnauthorized;
+        const ca = !ignoreUnauthorized ? mapepireCaPemFromEnv() : undefined;
+
         // Convert IBMi credentials to pool connection config
         const poolConfig: PoolConnectionConfig = {
           host: credentials.host,
           user: credentials.user,
           password: credentials.password,
           port: credentials.port,
-          ignoreUnauthorized: !credentials.rejectUnauthorized,
+          ignoreUnauthorized,
+          ...(ca ? { ca } : {}),
           maxSize: options.maxSize || 10,
           startingSize: options.startingSize || 2,
           ...(jdbcOptions ? { jdbcOptions } : {}),

@@ -9,35 +9,33 @@ import type { PoolConnectionConfig } from "../../../src/ibmi-mcp-server/services
 // ---------------------------------------------------------------------------
 // Hoisted mock state – vi.hoisted runs before vi.mock factories
 // ---------------------------------------------------------------------------
-const { mockPoolInstance, mockQueryInstance, MockPool, mockGetRootCert } =
-  vi.hoisted(() => {
-    // executeQuery now routes through pool.query().execute().close(), so the
-    // query object is the primary mock surface. executeQueryWithPagination
-    // also uses fetchMore(). Defaults are set in resetMocks().
-    const mockQueryInstance = {
-      execute: vi.fn(),
-      fetchMore: vi.fn(),
-      close: vi.fn(),
-    };
-    const query = vi.fn(() => mockQueryInstance);
-    const mockPoolInstance = {
-      init: vi.fn(),
-      execute: vi.fn(),
-      end: vi.fn(),
-      query,
-      // The pool picks one of these connections for each statement: one
-      // ready job, which starts every statement through `query`.
-      jobs: [{ getStatus: () => "ready", query }],
-    };
-    return {
-      mockPoolInstance,
-      mockQueryInstance,
-      MockPool: vi.fn(function () {
-        return mockPoolInstance;
-      }),
-      mockGetRootCert: vi.fn().mockResolvedValue("cert"),
-    };
-  });
+const { mockPoolInstance, mockQueryInstance, MockPool } = vi.hoisted(() => {
+  // executeQuery now routes through pool.query().execute().close(), so the
+  // query object is the primary mock surface. executeQueryWithPagination
+  // also uses fetchMore(). Defaults are set in resetMocks().
+  const mockQueryInstance = {
+    execute: vi.fn(),
+    fetchMore: vi.fn(),
+    close: vi.fn(),
+  };
+  const query = vi.fn(() => mockQueryInstance);
+  const mockPoolInstance = {
+    init: vi.fn(),
+    execute: vi.fn(),
+    end: vi.fn(),
+    query,
+    // The pool picks one of these connections for each statement: one
+    // ready job, which starts every statement through `query`.
+    jobs: [{ getStatus: () => "ready", query }],
+  };
+  return {
+    mockPoolInstance,
+    mockQueryInstance,
+    MockPool: vi.fn(function () {
+      return mockPoolInstance;
+    }),
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Module mocks
@@ -46,7 +44,6 @@ const { mockPoolInstance, mockQueryInstance, MockPool, mockGetRootCert } =
 vi.mock("@ibm/mapepire-js", () => ({
   default: {
     Pool: MockPool,
-    getRootCertificate: mockGetRootCert,
   },
 }));
 
@@ -152,7 +149,6 @@ function resetMocks() {
     .mockReset()
     .mockResolvedValue({ ...SUCCESSFUL_RESULT, is_done: true, data: [] });
   mockQueryInstance.close.mockReset().mockResolvedValue(undefined);
-  mockGetRootCert.mockClear();
 }
 
 /** Restore config to original values */
@@ -936,10 +932,29 @@ describe("BaseConnectionPool – TLS certificate verification", () => {
     await BaseConnectionPool.shutdownAll();
   });
 
-  it("9.1 – verifies the certificate when ignoreUnauthorized is not set", async () => {
+  it("9.1 – verifies with Node trust store when ignoreUnauthorized is not set", async () => {
     await pool.testInitializePool(
       "tls-default",
       CONFIG_WITHOUT_TLS_SETTING,
+      TEST_CONTEXT,
+    );
+
+    const creds = (
+      MockPool.mock.calls as unknown as [{ creds: Record<string, unknown> }][]
+    )[0]![0].creds;
+    expect(creds).toMatchObject({
+      rejectUnauthorized: true,
+    });
+    expect(creds).not.toHaveProperty("ca");
+  });
+
+  it("9.2 – uses configured PEM as ca when verifying", async () => {
+    await pool.testInitializePool(
+      "tls-pinned",
+      {
+        ...CONFIG_WITHOUT_TLS_SETTING,
+        ca: "-----BEGIN CERTIFICATE-----\npin\n-----END CERTIFICATE-----",
+      },
       TEST_CONTEXT,
     );
 
@@ -947,19 +962,19 @@ describe("BaseConnectionPool – TLS certificate verification", () => {
       (MockPool.mock.calls as unknown as [{ creds: unknown }][])[0]![0].creds,
     ).toMatchObject({
       rejectUnauthorized: true,
-      ca: "cert",
+      ca: "-----BEGIN CERTIFICATE-----\npin\n-----END CERTIFICATE-----",
     });
-    expect(mockGetRootCert).toHaveBeenCalledTimes(1);
   });
 
-  it("9.2 – skips verification only when ignoreUnauthorized is true", async () => {
+  it("9.3 – skips verification only when ignoreUnauthorized is true", async () => {
     await pool.testInitializePool("tls-off", TEST_CONFIG, TEST_CONTEXT);
 
-    expect(
-      (MockPool.mock.calls as unknown as [{ creds: unknown }][])[0]![0].creds,
-    ).toMatchObject({
+    const creds = (
+      MockPool.mock.calls as unknown as [{ creds: Record<string, unknown> }][]
+    )[0]![0].creds;
+    expect(creds).toMatchObject({
       rejectUnauthorized: false,
     });
-    expect(mockGetRootCert).not.toHaveBeenCalled();
+    expect(creds).not.toHaveProperty("ca");
   });
 });
