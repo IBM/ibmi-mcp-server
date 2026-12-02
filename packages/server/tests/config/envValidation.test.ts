@@ -103,4 +103,21 @@ describe("config environment validation", () => {
       expect.stringContaining("MCP_SERVER_CONFIG"),
     );
   });
+
+  it("rejects DB2i_IGNORE_UNAUTHORIZED=true together with a cert file", async () => {
+    vi.resetModules();
+    process.env.DB2i_IGNORE_UNAUTHORIZED = "true";
+    process.env.DB2i_CA_FILE = "/tmp/ca.pem";
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { environmentIsValid } = await import("../../src/config/index.js");
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Invalid environment variables"),
+      expect.objectContaining({
+        DB2i_IGNORE_UNAUTHORIZED: expect.any(Array),
+      }),
+    );
+    expect(environmentIsValid).toBe(false);
+  });
 });
