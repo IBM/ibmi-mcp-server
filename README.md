@@ -81,7 +81,6 @@ The MCP Server enables AI agents to execute SQL queries on IBM i systems through
    DB2i_USER=your-username
    DB2i_PASS=your-password
    DB2i_PORT=8076
-   DB2i_IGNORE_UNAUTHORIZED=true
    EOF
    ```
 
@@ -192,7 +191,6 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
-    ignore-unauthorized: true
 
 tools:
   system_status:

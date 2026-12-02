@@ -404,7 +404,7 @@ function generateValidationSummary(
 
 /**
  * A source definition with its defaults written out (port 8076, certificates
- * not verified), as the server compares two definitions of one source.
+ * verified), as the server compares two definitions of one source.
  */
 function comparableSource(definition: unknown): unknown {
   if (typeof definition !== "object" || definition === null) {
@@ -414,7 +414,7 @@ function comparableSource(definition: unknown): unknown {
   return {
     ...source,
     port: Number(source.port ?? 8076),
-    "ignore-unauthorized": source["ignore-unauthorized"] ?? true,
+    "ignore-unauthorized": source["ignore-unauthorized"] ?? false,
   };
 }
 
