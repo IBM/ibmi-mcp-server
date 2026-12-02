@@ -951,7 +951,10 @@ describe("BaseConnectionPool – TLS certificate verification", () => {
   it("9.2 – uses configured PEM as ca when verifying", async () => {
     await pool.testInitializePool(
       "tls-pinned",
-      { ...CONFIG_WITHOUT_TLS_SETTING, ca: "-----BEGIN CERTIFICATE-----\npin\n-----END CERTIFICATE-----" },
+      {
+        ...CONFIG_WITHOUT_TLS_SETTING,
+        ca: "-----BEGIN CERTIFICATE-----\npin\n-----END CERTIFICATE-----",
+      },
       TEST_CONTEXT,
     );
 
