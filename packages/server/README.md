@@ -80,7 +80,6 @@ DB2i_HOST=your-ibmi-host.com
 DB2i_USER=your-username
 DB2i_PASS=your-password
 DB2i_PORT=8076
-DB2i_IGNORE_UNAUTHORIZED=true
 
 # MCP Server Settings
 MCP_TRANSPORT_TYPE=http
@@ -112,7 +111,6 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
-    ignore-unauthorized: true
 
 tools:
   system_status:
@@ -163,7 +161,6 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
-    ignore-unauthorized: true
 
 tools:
   system_status:
@@ -1253,7 +1250,6 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
-    ignore-unauthorized: true
 ```
 
 > [!NOTE]
@@ -1628,7 +1624,7 @@ Configuration for connecting to IBM i Db2 for i databases via Mapepire.
 | `DB2i_USER` | IBM i user profile for database connections | None | ✅ Yes (for SQL tools) |
 | `DB2i_PASS` | Password for IBM i user profile | None | ✅ Yes (for SQL tools), unless `DB2i_SSH_KEY` is set |
 | `DB2i_PORT` | Mapepire daemon/gateway port | `8076` | No (empty/unset also defaults to `8076`) |
-| `DB2i_IGNORE_UNAUTHORIZED` | Skip TLS certificate verification (for self-signed certs) | `true` | No |
+| `DB2i_IGNORE_UNAUTHORIZED` | Skip TLS certificate verification (for self-signed certs) | `false` | No |
 
 **Connection Flow:**
 1. Server connects to Mapepire daemon/gateway at `DB2i_HOST:DB2i_PORT`
@@ -1656,7 +1652,7 @@ DB2i_HOST=ibmi-dev.example.com
 DB2i_USER=DEVUSER
 DB2i_PASS=devpassword
 DB2i_PORT=8076
-DB2i_IGNORE_UNAUTHORIZED=true
+DB2i_IGNORE_UNAUTHORIZED=false
 
 # Production connection with verified SSL
 DB2i_HOST=ibmi-prod.example.com
@@ -1676,7 +1672,7 @@ DB2i_IGNORE_UNAUTHORIZED=false
 **⚠️ Security Notes:**
 - Store credentials securely (use secrets management in production)
 - Use read-only accounts when possible
-- Set `DB2i_IGNORE_UNAUTHORIZED=false` with valid SSL certificates in production
+- Verify TLS certificates (the default; do not set `DB2i_IGNORE_UNAUTHORIZED=true` in production)
 - For per-user IBM i authority, use the [built-in IBM i sign-on](#built-in-ibm-i-sign-on): no service account password is configured at all
 
 </details>
