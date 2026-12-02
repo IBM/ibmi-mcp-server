@@ -47,8 +47,18 @@
             "minLength": 1
           },
           "ignore-unauthorized": {
-            "description": "Whether to ignore unauthorized SSL certificates",
+            "description": "Skip Mapepire TLS verification (default false). Prefer ca-file / server-cert-file, DB2i_CA_FILE / DB2i_SERVER_CERT_FILE, or a certificate Node.js trusts",
             "type": "boolean"
+          },
+          "server-cert-file": {
+            "description": "PEM file used as the Mapepire TLS trust anchor for this source (hostname still checked). Overrides DB2i_SERVER_CERT_FILE. Not together with ca-file or ignore-unauthorized: true",
+            "type": "string",
+            "minLength": 1
+          },
+          "ca-file": {
+            "description": "PEM CA bundle for Mapepire TLS for this source (hostname checked). Overrides DB2i_CA_FILE. Not together with server-cert-file or ignore-unauthorized: true",
+            "type": "string",
+            "minLength": 1
           },
           "jdbc-options": {
             "description": "JDBC connection options passed to the mapepire connection pool. Supports any mapepire JDBCOption (libraries, naming, date format, etc.). The 'libraries' field accepts an array or comma-separated string. Env var DB2i_JDBC_OPTIONS overrides these values per-source.",
