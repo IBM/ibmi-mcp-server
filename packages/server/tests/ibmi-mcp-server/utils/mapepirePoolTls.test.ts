@@ -93,7 +93,10 @@ describe("mapepireCaPem / mapepireCaPemFromEnv", () => {
     dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
     const envCa = path.join(dir, "env-ca.pem");
     const sourceCa = path.join(dir, "source-ca.pem");
-    writeFileSync(envCa, "-----BEGIN CERTIFICATE-----\nENV\n-----END CERTIFICATE-----\n");
+    writeFileSync(
+      envCa,
+      "-----BEGIN CERTIFICATE-----\nENV\n-----END CERTIFICATE-----\n",
+    );
     writeFileSync(
       sourceCa,
       "-----BEGIN CERTIFICATE-----\nSOURCE\n-----END CERTIFICATE-----\n",

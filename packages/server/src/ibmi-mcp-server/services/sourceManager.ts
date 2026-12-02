@@ -159,8 +159,7 @@ export class SourceManager extends BaseConnectionPool<string> {
           );
         }
 
-        const ignoreUnauthorized =
-          sourceConfig["ignore-unauthorized"] ?? false;
+        const ignoreUnauthorized = sourceConfig["ignore-unauthorized"] ?? false;
         // Per-source server-cert-file / ca-file override env; omitted YAML
         // ignore-unauthorized does not inherit DB2i_IGNORE_UNAUTHORIZED.
         const ca =
