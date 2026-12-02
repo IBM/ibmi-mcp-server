@@ -51,6 +51,18 @@ export function applySystemEnv(
   process.env.DB2i_PORT = config.port.toString();
   process.env.DB2i_USER = config.user;
   process.env.DB2i_IGNORE_UNAUTHORIZED = String(config.ignoreUnauthorized);
+  if (config.ignoreUnauthorized) {
+    const certificateSetting = process.env.DB2i_SERVER_CERT_FILE
+      ? "DB2i_SERVER_CERT_FILE"
+      : process.env.DB2i_CA_FILE
+        ? "DB2i_CA_FILE"
+        : undefined;
+    if (certificateSetting) {
+      throw new Error(
+        `DB2i_IGNORE_UNAUTHORIZED=true (system verifyTls disabled) and ${certificateSetting} contradict each other: the first turns verification of the Mapepire certificate off, the second says what to verify it against. Unset ${certificateSetting} in the environment, or enable TLS verification for this system.`,
+      );
+    }
+  }
   setOrDelete("DB2i_PASS", config.sshKey ? undefined : password);
   // A key in the shell must not turn a password system into an SSH one
   setOrDelete("DB2i_SSH_KEY", config.sshKey);

@@ -26,19 +26,27 @@ describe("connectSystem", () => {
     source: "flag",
   };
 
+  function clearCertEnv(): void {
+    delete process.env.DB2i_SERVER_CERT_FILE;
+    delete process.env.DB2i_CA_FILE;
+  }
+
   it("should set DB2i_HOST env var", async () => {
+    clearCertEnv();
     const cleanup = await connectSystem(testSystem);
     expect(process.env.DB2i_HOST).toBe("test400.example.com");
     await cleanup();
   });
 
   it("should set DB2i_PORT env var", async () => {
+    clearCertEnv();
     const cleanup = await connectSystem(testSystem);
     expect(process.env.DB2i_PORT).toBe("8076");
     await cleanup();
   });
 
   it("should set a non-default DB2i_PORT from system config", async () => {
+    clearCertEnv();
     const system: ResolvedSystem = {
       ...testSystem,
       config: { ...testSystem.config, port: 8077 },
@@ -49,18 +57,21 @@ describe("connectSystem", () => {
   });
 
   it("should set DB2i_USER env var", async () => {
+    clearCertEnv();
     const cleanup = await connectSystem(testSystem);
     expect(process.env.DB2i_USER).toBe("TESTUSER");
     await cleanup();
   });
 
   it("should set DB2i_PASS env var", async () => {
+    clearCertEnv();
     const cleanup = await connectSystem(testSystem);
     expect(process.env.DB2i_PASS).toBe("testpass");
     await cleanup();
   });
 
   it("should set DB2i_IGNORE_UNAUTHORIZED env var", async () => {
+    clearCertEnv();
     const cleanup = await connectSystem(testSystem);
     expect(process.env.DB2i_IGNORE_UNAUTHORIZED).toBe("true");
     await cleanup();
@@ -76,7 +87,15 @@ describe("connectSystem", () => {
     await cleanup();
   });
 
+  it("refuses ignoreUnauthorized when a cert env file is set", async () => {
+    process.env.DB2i_CA_FILE = "/tmp/ca.pem";
+    await expect(connectSystem(testSystem)).rejects.toThrow(
+      /DB2i_CA_FILE.*contradict/,
+    );
+  });
+
   it("should expand env var references in password", async () => {
+    clearCertEnv();
     process.env.MY_TEST_PASS = "expanded-password";
     const system: ResolvedSystem = {
       ...testSystem,
@@ -88,6 +107,7 @@ describe("connectSystem", () => {
   });
 
   it("should return a cleanup function", async () => {
+    clearCertEnv();
     const cleanup = await connectSystem(testSystem);
     expect(typeof cleanup).toBe("function");
     // Cleanup should not throw even without a real pool

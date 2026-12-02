@@ -1624,7 +1624,7 @@ Configuration for connecting to IBM i Db2 for i databases via Mapepire.
 | `DB2i_USER` | IBM i user profile for database connections | None | ✅ Yes (for SQL tools) |
 | `DB2i_PASS` | Password for IBM i user profile | None | ✅ Yes (for SQL tools), unless `DB2i_SSH_KEY` is set |
 | `DB2i_PORT` | Mapepire daemon/gateway port | `8076` | No (empty/unset also defaults to `8076`) |
-| `DB2i_IGNORE_UNAUTHORIZED` | Skip TLS certificate verification (for self-signed certs) | `false` | No |
+| `DB2i_IGNORE_UNAUTHORIZED` | Skip TLS certificate verification (for self-signed certs). Prefer `DB2i_SERVER_CERT_FILE` / `DB2i_CA_FILE` (pool: trust anchor + hostname check; built-in sign-on: `SERVER_CERT_FILE` is an exact pin) or a certificate Node.js trusts | `false` | No |
 
 **Connection Flow:**
 1. Server connects to Mapepire daemon/gateway at `DB2i_HOST:DB2i_PORT`
