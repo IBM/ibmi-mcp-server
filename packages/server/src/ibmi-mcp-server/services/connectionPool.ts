@@ -32,6 +32,21 @@ export class IBMiConnectionPool extends BaseConnectionPool<
 > {
   private static instance: IBMiConnectionPool | undefined;
 
+  /** Size of the Mapepire pool, when set with {@link setPoolSize}. */
+  private static poolSize:
+    | Pick<PoolConnectionConfig, "startingSize" | "maxSize">
+    | undefined;
+
+  /**
+   * Sets the number of jobs of the Mapepire pool, before its first query.
+   * Without it the pool uses the base defaults (2, growing to 10). The ibmi
+   * CLI's session host sets one job, so that what one command sets (such as
+   * SET SCHEMA) holds for the next, as it does in an SSH session.
+   */
+  static setPoolSize(size: { startingSize: number; maxSize: number }): void {
+    this.poolSize = size;
+  }
+
   /**
    * Get the singleton instance
    */
@@ -113,6 +128,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
         user,
         password,
         ignoreUnauthorized,
+        ...this.poolSize,
         ...(config.db2i.jdbcOptions
           ? { jdbcOptions: config.db2i.jdbcOptions }
           : {}),
