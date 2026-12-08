@@ -89,6 +89,17 @@ const statusOf = (job: MapepireJob): string => {
 };
 
 /**
+ * Whether mapepire-server refused a statement because its job has no
+ * database connection: the IBM i job behind it was ended (ENDJOB, an IPL)
+ * while the WebSocket stayed open. The job then answers every statement with
+ * "Not connected", and the statement did not run.
+ */
+const isJobWithoutDatabase = (error: unknown): boolean =>
+  /^Not connected\b/.test(
+    error instanceof Error ? error.message : String(error),
+  );
+
+/**
  * Takes a query out of the static list mapepire keeps of every query, without
  * sending anything (mapepire-js 1.x; the method is not in its types).
  */
@@ -703,6 +714,43 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
   }
 
   /**
+   * Start a statement and run its first call (`first`). The caller closes the
+   * returned lease with closeQuery().
+   *
+   * When the connection's IBM i job has lost its database connection
+   * (see isJobWithoutDatabase), the statement did not run: the connection is
+   * closed, so that it is never picked again and a pool left without one is
+   * replaced, and the statement is started once more.
+   */
+  private async startStatement<R>(
+    poolId: TId,
+    sql: string,
+    params: BindingValue[] | undefined,
+    context: RequestContext,
+    first: (lease: PoolLease) => Promise<R>,
+  ): Promise<{ lease: PoolLease; result: R }> {
+    for (let attempt = 1; ; attempt++) {
+      const lease = await this.openQuery(poolId, sql, params, context);
+      try {
+        const result = await this.settle(poolId, lease, first(lease), context);
+        return { lease, result };
+      } catch (error) {
+        await this.closeQuery(poolId, lease, context);
+        if (attempt > 1 || !isJobWithoutDatabase(error)) throw error;
+        logger.warning(
+          { ...context, poolId: this.describePool(poolId) },
+          `A connection of pool '${this.describePool(poolId)}' lost its IBM i job. Closing it and running the statement again.`,
+        );
+        // Ends the job in mapepire, so takeJob() never picks it again
+        await Promise.race([
+          lease.job.close().catch(() => undefined),
+          new Promise((resolve) => setTimeout(resolve, 2_000).unref()),
+        ]);
+      }
+    }
+  }
+
+  /**
    * Await one Mapepire call on behalf of a request.
    *
    * mapepire never settles a call whose connection hangs or whose pool is
@@ -980,26 +1028,18 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
         // Use pool.query().execute(rowsToFetch) so per-call row limits are honored.
         // mapepire's pool.execute() QueryOptions doesn't accept rowsToFetch; the
         // Query.execute(n) path does. close() releases the job back to the pool.
-        const lease = await this.openQuery(
+        const { lease, result } = await this.startStatement(
           poolId,
           query,
           params,
           operationContext,
-        );
-        let result: QueryResult<T>;
-        try {
-          result = await this.settle(
-            poolId,
-            lease,
+          (started) =>
             (rowsToFetch !== undefined
-              ? lease.query.execute(rowsToFetch)
-              : lease.query.execute()) as Promise<QueryResult<T>>,
-            operationContext,
-          );
-          lease.state.healthStatus = "healthy";
-        } finally {
-          await this.closeQuery(poolId, lease, operationContext);
-        }
+              ? started.query.execute(rowsToFetch)
+              : started.query.execute()) as Promise<QueryResult<T>>,
+        );
+        lease.state.healthStatus = "healthy";
+        await this.closeQuery(poolId, lease, operationContext);
 
         logger.debug(
           {
@@ -1074,24 +1114,20 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
           "Executing SQL query with pagination",
         );
 
-        const lease = await this.openQuery(
+        const started = await this.startStatement(
           poolId,
           query,
           params,
           operationContext,
+          (opened) => opened.query.execute(fetchSize),
         );
+        const lease = started.lease;
 
         const allData: unknown[] = [];
         let fetchCount = 1;
-        let result: QueryResult<unknown>;
+        let result: QueryResult<unknown> = started.result;
         let initialMetadata: QueryMetaData | undefined;
         try {
-          result = await this.settle(
-            poolId,
-            lease,
-            lease.query.execute(fetchSize),
-            operationContext,
-          );
           // Capture metadata from the first result — subsequent fetchMore calls
           // don't re-send column descriptors, so SQL tools need this snapshot.
           initialMetadata = result.metadata;
