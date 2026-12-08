@@ -24,7 +24,7 @@ function fakeJob(execute: () => Promise<unknown>) {
           if (job.status === "busy" && running === 0) job.status = "ready";
         }
       }),
-      fetchMore: vi.fn(),
+      fetchMore: vi.fn(() => new Promise(() => {})),
       close: vi.fn().mockResolvedValue(undefined),
     })),
     close: vi.fn(async () => {
@@ -70,6 +70,9 @@ class TestPool extends BaseConnectionPool<string> {
   }
   run(sql: string) {
     return this.executeQuery("p", sql);
+  }
+  runPaginated(sql: string) {
+    return this.executeQueryWithPagination("p", sql);
   }
 }
 
@@ -187,5 +190,64 @@ describe("a pool shared by several callers", () => {
 
     expect((await timedOut).code).toBe(JsonRpcErrorCode.Timeout);
     expect(end).toHaveBeenCalled();
+  });
+
+  it("closes the whole pool when only the statement's own first page answered", async () => {
+    vi.useFakeTimers();
+    config.poolTimeouts.queryTimeoutMs = 1_000;
+    // The first page arrives after 300 ms, the next one never does
+    const paged = fakeJob(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => resolve({ success: true, data: [{ A: 1 }], is_done: false }),
+            300,
+          ),
+        ),
+    );
+    const end = vi.fn();
+    pools.push({ jobs: [paged, fakeJob(ok)], end });
+    const pool = new TestPool();
+    await pool.register(CONFIG);
+
+    const timedOut = failure(pool.runPaginated("SELECT * FROM BIG"));
+    await vi.advanceTimersByTimeAsync(1_301);
+
+    expect((await timedOut).code).toBe(JsonRpcErrorCode.Timeout);
+    expect(end).toHaveBeenCalled();
+  });
+
+  it("gives statements that wait for one new connection different connections", async () => {
+    const busy = fakeJob(never);
+    const added = [fakeJob(never), fakeJob(never)];
+    const jobs: unknown[] = [busy];
+    let release!: () => void;
+    const opened = new Promise<void>((resolve) => (release = resolve));
+    const waitForJob = vi.fn(async () => {
+      await opened;
+      await tick();
+      const job = added.shift()!;
+      jobs.push(job);
+      return job;
+    });
+    pools.push({ jobs, hasSpace: () => jobs.length < 4, waitForJob });
+    const pool = new TestPool();
+    await pool.register({ ...CONFIG, growWhenBusy: 0 });
+
+    void pool.run("CALL SLOW(1)").catch(() => undefined);
+    await tick();
+    void pool.run("CALL SLOW(2)").catch(() => undefined);
+    void pool.run("CALL SLOW(3)").catch(() => undefined);
+    await tick();
+    release();
+    await vi.waitFor(() => expect(jobs).toHaveLength(3));
+    await tick();
+
+    // The two waited for the same new connection: one runs on it, and the
+    // other waits for the next one instead of queuing behind a statement
+    expect(busy.query).toHaveBeenCalledTimes(1);
+    for (const job of jobs.slice(1) as Array<ReturnType<typeof fakeJob>>) {
+      expect(job.query).toHaveBeenCalledTimes(1);
+    }
   });
 });

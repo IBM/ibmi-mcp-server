@@ -172,7 +172,10 @@ export async function startSessionHost(
       };
     } finally {
       inFlight--;
-      clientInFlight.set(client, (clientInFlight.get(client) ?? 1) - 1);
+      // A command that closed meanwhile is no longer counted
+      if (clients.has(client)) {
+        clientInFlight.set(client, (clientInFlight.get(client) ?? 1) - 1);
+      }
       lastUsed = Date.now();
     }
     send(client, reply);

@@ -83,6 +83,20 @@ const closing = new WeakSet<MapepireJob>();
  * job is reported as "ended" here, from its transport, so that it is never
  * picked for a statement.
  */
+/**
+ * How many statements a connection runs: those mapepire runs on it, or the
+ * requests of this pool on it, whichever is more.
+ */
+const loadOf = (poolState: PoolInstanceState, job: MapepireJob): number => {
+  let requests = 0;
+  for (const jobOfRequest of poolState.inFlight.values()) {
+    if (jobOfRequest === job) requests++;
+  }
+  return statusOf(job) === "busy"
+    ? Math.max(job.getRunningCount(), requests)
+    : requests;
+};
+
 const statusOf = (job: MapepireJob): string => {
   if (closing.has(job)) return "ended";
   const status = job.getStatus();
@@ -153,8 +167,6 @@ interface PoolLease {
   /** Rejects when the request times out or its pool is closed under it */
   cancelled: Promise<never>;
   cancel: (reason: McpError) => void;
-  /** When the statement was started (Date.now()) */
-  startedAt: number;
 }
 
 /**
@@ -602,17 +614,22 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     context: RequestContext,
   ): MapepireJob | undefined {
     const jobs = jobsOf(pool);
-    const ready = jobs.find((job) => statusOf(job) === "ready");
+    // A connection counts the requests already given to it, even before
+    // mapepire reports it busy: requests that resume together after waiting
+    // for a new connection would otherwise all take the same one
+    const ready = jobs.find(
+      (job) => statusOf(job) === "ready" && loadOf(poolState, job) === 0,
+    );
     if (ready) {
       return ready;
     }
     const [leastBusy] = jobs
-      .filter((job) => statusOf(job) === "busy")
-      .sort((a, b) => a.getRunningCount() - b.getRunningCount());
+      .filter((job) => ["ready", "busy"].includes(statusOf(job)))
+      .sort((a, b) => loadOf(poolState, a) - loadOf(poolState, b));
     const growWhenBusy = poolState.config.growWhenBusy ?? 2;
     if (
       leastBusy &&
-      leastBusy.getRunningCount() > growWhenBusy &&
+      loadOf(poolState, leastBusy) > growWhenBusy &&
       pool.hasSpace()
     ) {
       this.growPool(poolId, poolState, pool, context);
@@ -710,26 +727,33 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
 
       const pool = poolState.pool;
       let job = pool && this.takeJob(poolId, poolState, pool, context);
-      // With growWhenBusy 0 a statement waits for the connection that
-      // takeJob() started to open, instead of for the statements of others
-      const signOn =
-        poolState.config.growWhenBusy === 0 &&
-        job &&
-        statusOf(job) === "busy" &&
-        BaseConnectionPool.signOns.get(
-          BaseConnectionPool.signOnKey(poolState.config),
-        );
-      if (pool && signOn) {
-        // A sign-on that hangs leaves the statement queued after all
+      // With growWhenBusy 0 a statement waits for the connections that
+      // takeJob() starts to open, instead of for the statements of others.
+      // A sign-on that hangs leaves the statement queued after all.
+      const waitUntil = Date.now() + NEW_CONNECTION_WAIT_MS;
+      let replaced = false;
+      for (;;) {
+        const signOn =
+          pool &&
+          job &&
+          poolState.config.growWhenBusy === 0 &&
+          loadOf(poolState, job) > 0 &&
+          BaseConnectionPool.signOns.get(
+            BaseConnectionPool.signOnKey(poolState.config),
+          );
+        const left = waitUntil - Date.now();
+        if (!pool || !signOn || left <= 0) break;
         await Promise.race([
           signOn,
-          new Promise((resolve) =>
-            setTimeout(resolve, NEW_CONNECTION_WAIT_MS).unref(),
-          ),
+          new Promise((resolve) => setTimeout(resolve, left).unref()),
         ]);
-        if (poolState.pool !== pool) continue;
+        if (poolState.pool !== pool) {
+          replaced = true;
+          break;
+        }
         job = this.takeJob(poolId, poolState, pool, context) ?? job;
       }
+      if (replaced) continue;
       if (pool && job) {
         const query = job.query(sql, { parameters: params });
         let cancel!: (reason: McpError) => void;
@@ -748,7 +772,6 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
           query,
           cancelled,
           cancel,
-          startedAt: Date.now(),
         };
       }
 
@@ -823,6 +846,9 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     context: RequestContext,
   ): Promise<T> {
     const timeoutMs = config.poolTimeouts.queryTimeoutMs;
+    // Answers to this request's own earlier calls (a page, say) do not show
+    // that the network is up now
+    const callStartedAt = Date.now();
     const timer =
       timeoutMs > 0
         ? setTimeout(() => {
@@ -840,7 +866,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
             if (
               !lease.pool.onQueryTimeout &&
               lease.state.pool === lease.pool &&
-              (lease.state.lastAnswerAt ?? 0) > lease.startedAt &&
+              (lease.state.lastAnswerAt ?? 0) > callStartedAt &&
               jobsOf(lease.pool).some(
                 (job) =>
                   job !== lease.job &&
