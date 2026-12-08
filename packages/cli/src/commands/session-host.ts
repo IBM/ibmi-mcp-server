@@ -17,8 +17,8 @@ import { startSessionHost } from "../session/host.js";
 import { sessionTechnique } from "../session/paths.js";
 import { getVersion } from "../version.js";
 
-/** Default idle time before a session closes: 10 minutes. */
-const DEFAULT_IDLE_SECONDS = 600;
+/** Default idle time before a session closes: 5 minutes, as for the server pool (`MCP_POOL_IDLE_TIMEOUT_MS`). */
+const DEFAULT_IDLE_SECONDS = 300;
 
 function idleTimeoutMs(): number {
   const seconds = Number(process.env.IBMI_SESSION_IDLE_SECONDS);

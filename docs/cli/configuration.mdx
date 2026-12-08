@@ -184,7 +184,7 @@ Opening a connection to an IBM i takes time: about a second for the Mapepire dae
 
 - The first command on the system opens the session. It starts a small background process, the session host, that holds the connection and one SQL job.
 - Later commands send their SQL to the session host. On a Mapepire system a command that took about 1.2 s then takes about 0.4 s, most of which is starting Node.js.
-- A session closes after 10 minutes with no command (`IBMI_SESSION_IDLE_SECONDS` changes this), when a statement times out or the connection is lost, or with `ibmi system disconnect`.
+- A session closes after 5 minutes with no command (`IBMI_SESSION_IDLE_SECONDS` changes this), when a statement times out or the connection is lost, or with `ibmi system disconnect`.
 - Changed connection settings (host, port, user, password, TLS verification, SSH key, `DB2i_JDBC_OPTIONS`, the `IBMI_PAGINATION_*` limits), or a new CLI version, open a new session. The old one closes when it is idle.
 
 ```bash
@@ -202,7 +202,7 @@ Because the job is shared, commands on one system run one at a time: a command s
 
 The session host listens on a socket in `~/.ibmi/run/` that only your OS user can open (directory `0700`, socket `0600`). For an SSH system it gets the host, user and key path, and no password. For a Mapepire system the starting command passes the password once on the host's standard input, so it never appears in the host's arguments or environment, where other processes could read it; the host keeps it in memory until the session closes. Its log, in the same directory, records when it starts and stops and any connection error, never SQL or a password.
 
-While a session is open, any process running as your OS user can send SQL to it, as it could with your SSH key or a password stored in the config file. For a system whose password you type at each prompt, this is a change: the open session runs SQL for up to 10 minutes without that password. Set `keepSession: false` on such a system if that matters to you. A command on that system still asks for the password, because the CLI finds the session by its settings, password included.
+While a session is open, any process running as your OS user can send SQL to it, as it could with your SSH key or a password stored in the config file. For a system whose password you type at each prompt, this is a change: the open session runs SQL for up to 5 minutes after the last command without that password. Set `keepSession: false` on such a system if that matters to you. A command on that system still asks for the password, because the CLI finds the session by its settings, password included.
 
 Not covered by sessions: `ibmi sql --system a,b` runs on several systems, which open their own connections, and `ibmi system test`, which always opens a new connection.
 

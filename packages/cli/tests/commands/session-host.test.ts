@@ -149,7 +149,7 @@ describe.runIf(unix)("ibmi session-host", () => {
       system: "dev",
       transport: "ssh",
       technique: "cli",
-      idleTimeoutSeconds: 600,
+      idleTimeoutSeconds: 300,
     });
   });
 
@@ -222,7 +222,7 @@ describe.runIf(unix)("ibmi session-host", () => {
     process.env.IBMI_SESSION_IDLE_SECONDS = "soon";
     await startHost();
     client = await connectSession(system, { spawnHost: vi.fn() });
-    expect(client.info.idleTimeoutSeconds).toBe(600);
+    expect(client.info.idleTimeoutSeconds).toBe(300);
   });
 
   it("closes the pool, removes its socket and exits when it is closed", async () => {
