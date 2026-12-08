@@ -1,6 +1,6 @@
 /**
- * @fileoverview The session host: a background process that holds the SSH
- * connection and SQL job of one system and runs the statements of later
+ * @fileoverview The session host: a background process that holds the
+ * connection and SQL job of one system (over SSH or to the Mapepire daemon) and runs the statements of later
  * `ibmi` commands on it. It listens on a Unix socket (a named pipe on
  * Windows) that only its own OS user can open.
  *
@@ -39,9 +39,12 @@ export function isFatalSessionError(error: unknown): boolean {
 
 export interface SessionHostOptions {
   socketPath: string;
-  info: Pick<SessionInfo, "system" | "host" | "user" | "technique" | "version">;
+  info: Pick<
+    SessionInfo,
+    "system" | "host" | "user" | "transport" | "technique" | "version"
+  >;
   idleTimeoutMs: number;
-  /** Opens the SSH connection and the SQL job. */
+  /** Opens the connection and the SQL job. */
   connect(): Promise<void>;
   /** Runs one statement on the job. */
   execute(request: QueryRequest): Promise<unknown>;
@@ -109,7 +112,7 @@ export async function startSessionHost(
       // would take the closed socket for a crash and start a new host.
       const closed: WireError = {
         code: -32000,
-        message: `The SSH session was closed (${reason}).`,
+        message: `The session was closed (${reason}).`,
       };
       for (const client of waiting) {
         client.end(`${JSON.stringify({ type: "failed", error: closed })}\n`);
@@ -214,7 +217,7 @@ export async function startSessionHost(
   });
   if (process.platform !== "win32") chmodSync(options.socketPath, 0o600);
   options.log(
-    `listening (pid ${process.pid}, ${options.info.user}@${options.info.host}, ${options.info.technique})`,
+    `listening (pid ${process.pid}, ${options.info.user}@${options.info.host}, ${options.info.transport}${options.info.technique ? ` ${options.info.technique}` : ""})`,
   );
 
   void (async () => {

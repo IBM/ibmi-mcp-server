@@ -1,7 +1,8 @@
 /**
  * @fileoverview `ibmi session-host`: the hidden command a CLI command starts
- * as a detached process to hold the SSH session of one system. It reads the
- * system and its socket from the environment (see `SESSION_ENV`).
+ * as a detached process to hold the session of one system. It reads the
+ * system and its socket from the environment (see `SESSION_ENV`), and the
+ * password of a Mapepire system from its standard input.
  *
  * @module cli/commands/session-host
  */
@@ -28,13 +29,21 @@ function idleTimeoutMs(): number {
   );
 }
 
+/** Everything on standard input, which the starting command then closes. */
+async function readStdin(): Promise<string> {
+  let text = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) text += chunk as string;
+  return text;
+}
+
 async function runSessionHost(): Promise<void> {
   const resolved = JSON.parse(
     process.env[SESSION_ENV.system] ?? "null",
   ) as ResolvedSystem | null;
   const socketPath = process.env[SESSION_ENV.socket];
   const logPath = process.env[SESSION_ENV.log];
-  if (!resolved?.config?.sshKey || !socketPath || !logPath) {
+  if (!resolved?.config || !socketPath || !logPath) {
     process.stderr.write("ibmi session-host is started by other commands.\n");
     process.exitCode = 2;
     return;
@@ -50,9 +59,14 @@ async function runSessionHost(): Promise<void> {
     }
   };
 
+  const ssh = Boolean(resolved.config.sshKey);
+  const password = ssh ? undefined : await readStdin();
+
   // Set before the server code reads its configuration
-  applySystemEnv(resolved, undefined);
+  applySystemEnv(resolved, password || undefined);
   const { IBMiConnectionPool } = await import("@ibm/ibmi-mcp-server/services");
+  // One SQL job, as over SSH: what one command sets holds for the next
+  IBMiConnectionPool.setPoolSize({ startingSize: 1, maxSize: 1 });
 
   let host: Awaited<ReturnType<typeof startSessionHost>>;
   try {
@@ -62,7 +76,8 @@ async function runSessionHost(): Promise<void> {
         system: resolved.name,
         host: resolved.config.host,
         user: resolved.config.user,
-        technique: sessionTechnique(resolved.config),
+        transport: ssh ? "ssh" : "mapepire",
+        ...(ssh ? { technique: sessionTechnique(resolved.config) } : {}),
         version: getVersion(),
       },
       idleTimeoutMs: idleTimeoutMs(),
@@ -113,6 +128,6 @@ async function runSessionHost(): Promise<void> {
 export function registerSessionHostCommand(program: Command): void {
   program
     .command("session-host", { hidden: true })
-    .description("Hold the SSH session of a system (started by other commands)")
+    .description("Hold the session of a system (started by other commands)")
     .action(runSessionHost);
 }

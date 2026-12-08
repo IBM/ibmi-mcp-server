@@ -3,8 +3,9 @@
  * Maps resolved system config into DB2i_* environment variables that
  * IBMiConnectionPool reads via the global config singleton.
  *
- * A system with an SSH key connects over SSH with key authentication only.
- * By default its commands share an SSH session that stays open between
+ * A system with an SSH key connects over SSH with key authentication only;
+ * any other system connects to the Mapepire daemon with its password. By
+ * default the commands on a system share a session that stays open between
  * commands (see session/), so only the first command pays the connect.
  *
  * Must be called BEFORE the first query: the server's config reads the
@@ -19,7 +20,7 @@ import type { ResolvedSystem } from "../config/types.js";
 import { expandHome } from "../session/paths.js";
 
 export interface ConnectOptions {
-  /** Connect in this process for this command only; use no SSH session. */
+  /** Connect in this process for this command only; use no session. */
   fresh?: boolean;
 }
 
@@ -61,22 +62,18 @@ export function applySystemEnv(
   setOrDelete("DB2i_SSH_TECHNIQUE", config.sshTechnique ?? SHELL_SSH.technique);
 }
 
-/** Whether commands on this system share an SSH session. */
+/** Whether commands on this system share a session. */
 export function usesSession(
   resolved: ResolvedSystem,
   options: ConnectOptions = {},
 ): boolean {
-  return (
-    Boolean(resolved.config.sshKey) &&
-    resolved.config.keepSession !== false &&
-    !options.fresh
-  );
+  return resolved.config.keepSession !== false && !options.fresh;
 }
 
 /**
  * Prepare the connection to a system and return a cleanup function.
  *
- * Without an SSH session this opens nothing: the pool connects on the first
+ * Without a session this opens nothing: the pool connects on the first
  * query. With one, the statements of this command go to the session host,
  * which is started here when the session is not open.
  */
@@ -109,7 +106,7 @@ export async function connectSystem(
     const { connectSession } = await import("../session/client.js");
     const { setServiceQueryExecutor } =
       await import("@ibm/ibmi-mcp-server/services");
-    const session = await connectSession(resolved);
+    const session = await connectSession(resolved, { password });
     setServiceQueryExecutor(session);
     return async () => {
       setServiceQueryExecutor(undefined);

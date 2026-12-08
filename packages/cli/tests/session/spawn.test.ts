@@ -4,13 +4,19 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-const { spawn, unref } = vi.hoisted(() => {
+const { spawn, unref, stdin } = vi.hoisted(() => {
   const unref = vi.fn();
-  return { unref, spawn: vi.fn(() => ({ unref, once: vi.fn() })) };
+  const stdin = { on: vi.fn(), end: vi.fn() };
+  return {
+    unref,
+    stdin,
+    spawn: vi.fn(() => ({ unref, once: vi.fn(), stdin })),
+  };
 });
 vi.mock("child_process", () => ({ spawn }));
 
 import { SESSION_ENV, spawnSessionHost } from "../../src/session/client.js";
+import { sessionFiles } from "../../src/session/paths.js";
 import type { ResolvedSystem } from "../../src/config/types.js";
 
 describe("spawnSessionHost", () => {
@@ -37,12 +43,16 @@ describe("spawnSessionHost", () => {
     const [command, args, options] = spawn.mock.calls[0] as unknown as [
       string,
       string[],
-      { detached: boolean; stdio: string; env: Record<string, string> },
+      { detached: boolean; stdio: string[]; env: Record<string, string> },
     ];
     expect(command).toBe(process.execPath);
     expect(args[0]).toMatch(/index\.js$/);
     expect(args[1]).toBe("session-host");
-    expect(options).toMatchObject({ detached: true, stdio: "ignore" });
+    expect(options).toMatchObject({
+      detached: true,
+      stdio: ["ignore", "ignore", "ignore"],
+    });
+    expect(stdin.end).not.toHaveBeenCalled();
     expect(unref).toHaveBeenCalled();
 
     const env = options.env;
@@ -56,5 +66,70 @@ describe("spawnSessionHost", () => {
       sshKey: "~/.ssh/id_ed25519",
     });
     expect(env[SESSION_ENV.system]).not.toContain("s3cret-pass");
+  });
+
+  it("hands a Mapepire system's password over standard input only", () => {
+    spawn.mockClear();
+    const { sshKey: _key, ...config } = system.config;
+    process.env.DB2i_PASS = "typed-password";
+    process.env.PROD_PASS = "typed-password";
+    spawnSessionHost(
+      // As the config loader hands it over: ${PROD_PASS} already expanded
+      { ...system, config: { ...config, password: "typed-password" } },
+      { socket: "/run/prod.sock", log: "/run/prod.log" },
+      "typed-password",
+    );
+
+    const [, , options] = spawn.mock.calls[0] as unknown as [
+      string,
+      string[],
+      { stdio: string[]; env: Record<string, string> },
+    ];
+    expect(options.stdio[0]).toBe("pipe");
+    expect(stdin.end).toHaveBeenCalledWith("typed-password");
+    expect(JSON.stringify(options.env)).not.toContain("typed-password");
+    expect(JSON.stringify(options.env)).not.toContain("s3cret-pass");
+    expect(options.env).not.toHaveProperty("DB2i_PASS");
+    expect(options.env).not.toHaveProperty("PROD_PASS");
+    delete process.env.DB2i_PASS;
+    delete process.env.PROD_PASS;
+  });
+});
+
+describe("sessionFiles", () => {
+  const prod: ResolvedSystem = {
+    name: "prod",
+    source: "flag",
+    config: {
+      host: "prod.example.com",
+      port: 8076,
+      user: "PRODUSER",
+      readOnly: false,
+      confirm: false,
+      timeout: 60,
+      maxRows: 5000,
+      ignoreUnauthorized: true,
+    },
+  };
+
+  it("gives a Mapepire system a new session for a new password, port or TLS setting", () => {
+    const base = sessionFiles(prod, "1.0.0", "one").socket;
+    expect(sessionFiles(prod, "1.0.0", "one").socket).toBe(base);
+    expect(sessionFiles(prod, "1.0.0", "two").socket).not.toBe(base);
+    expect(
+      sessionFiles(
+        { ...prod, config: { ...prod.config, port: 8077 } },
+        "1.0.0",
+        "one",
+      ).socket,
+    ).not.toBe(base);
+    expect(
+      sessionFiles(
+        { ...prod, config: { ...prod.config, ignoreUnauthorized: false } },
+        "1.0.0",
+        "one",
+      ).socket,
+    ).not.toBe(base);
+    expect(base).not.toContain("one");
   });
 });

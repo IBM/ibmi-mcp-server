@@ -48,7 +48,7 @@ These apply to every command:
 | `--stream` | NDJSON output (one JSON object per line); implies JSON unless `--format` is given |
 | `--output <path>` | Write output to a file instead of stdout (commands that query a system: `sql`, `tool`, `schemas`, `tables`, `columns`, `related`, `describe`, `validate`) |
 | `--watch <seconds>` | Re-run command at interval (Ctrl+C to stop); same commands as `--output`. With `--output`, the file is rewritten after every run |
-| `--fresh` | Connect for this command only; do not use or open an [SSH session](#ssh-connections) |
+| `--fresh` | Connect for this command only; do not use or open a [session](#sessions) |
 | `--tools <path>` | Path to YAML tool file(s), comma-separated |
 | `--no-color` | Disable colored output |
 
@@ -157,8 +157,8 @@ ibmi system remove dev                    # remove a system
 ibmi system default dev                   # set default system
 ibmi system test dev                      # test connectivity (live)
 ibmi system test --all                    # test all systems
-ibmi system status                        # transport and SSH session of each system
-ibmi system disconnect dev                # close the SSH session of dev (--all for all)
+ibmi system status                        # transport and session of each system
+ibmi system disconnect dev                # close the session of dev (--all for all)
 ibmi system config-path                   # show config file locations
 ```
 
@@ -287,11 +287,13 @@ ibmi system add dev --host dev.example.com --user MYUSER \
   --ssh-key ~/.ssh/id_ed25519 --ssh-host-key-sha256 SHA256:AbC...
 ```
 
-Optional: `--ssh-technique cli` (default `tcp`) and `--no-keep-session`. In the config file these are `sshKey`, `sshHostKeySha256`, `sshTechnique` and `keepSession`.
+Optional: `--ssh-technique cli` (default `tcp`). In the config file these are `sshKey`, `sshHostKeySha256` and `sshTechnique`.
 
-The first command on an SSH system opens an **SSH session**: a background process that keeps the SSH connection and one SQL job open, so later commands skip the connect and run in well under a second. A session closes after 10 minutes with no command (`IBMI_SESSION_IDLE_SECONDS`), after a statement times out, or with `ibmi system disconnect`. All commands on one system share its SQL job while the session is open, so `SET SCHEMA` and temporary tables stay from one command to the next; use `--fresh` or `ibmi system disconnect` for a clean job.
+### Sessions
 
-Sessions live in `~/.ibmi/run/` (directory `0700`, sockets `0600`). Details: [SSH Connections](https://github.com/IBM/ibmi-mcp-server/blob/main/docs/cli/configuration.mdx#ssh-connections).
+The first command on a system, over SSH or to the Mapepire daemon, opens a **session**: a background process that keeps the connection and one SQL job open, so later commands skip the connect. On a Mapepire system a command then takes about 0.4 s instead of about 1.2 s. A session closes after 10 minutes with no command (`IBMI_SESSION_IDLE_SECONDS`), after a statement times out, or with `ibmi system disconnect`. All commands on one system share its SQL job while the session is open, so `SET SCHEMA` and temporary tables stay from one command to the next; use `--fresh` or `ibmi system disconnect` for a clean job, or set `keepSession: false` (`system add --no-keep-session`) to connect for every command.
+
+Sessions live in `~/.ibmi/run/` (directory `0700`, sockets `0600`). The password of a Mapepire system reaches its session host on standard input only, never in its arguments or environment. Details: [Sessions](https://github.com/IBM/ibmi-mcp-server/blob/main/docs/cli/configuration.mdx#sessions).
 
 ---
 

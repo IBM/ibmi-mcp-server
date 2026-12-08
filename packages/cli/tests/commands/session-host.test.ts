@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import path from "path";
+import { Readable } from "stream";
 
 const { pool } = vi.hoisted(() => ({
   pool: {
@@ -20,6 +21,7 @@ const { pool } = vi.hoisted(() => ({
       truncated: false,
     })),
     close: vi.fn(async () => {}),
+    setPoolSize: vi.fn(),
   },
 }));
 
@@ -61,9 +63,18 @@ describe.runIf(unix)("ibmi session-host", () => {
     }
   };
 
-  /** Runs `ibmi session-host` with the environment a command hands over. */
-  const startHost = async () => {
-    const files = sessionFiles(system, getVersion());
+  /**
+   * Runs `ibmi session-host` with the environment a command hands over, and
+   * the password on its standard input for a Mapepire system.
+   */
+  const startHost = async (password?: string) => {
+    const files = sessionFiles(system, getVersion(), password);
+    if (password !== undefined) {
+      Object.defineProperty(process, "stdin", {
+        value: Readable.from([password]),
+        configurable: true,
+      });
+    }
     ensurePrivateDir(path.dirname(files.socket));
     process.env[SESSION_ENV.system] = JSON.stringify(system);
     process.env[SESSION_ENV.socket] = files.socket;
@@ -136,9 +147,38 @@ describe.runIf(unix)("ibmi session-host", () => {
     expect(process.env.DB2i_PASS).toBeUndefined();
     expect(client.info).toMatchObject({
       system: "dev",
+      transport: "ssh",
       technique: "cli",
       idleTimeoutSeconds: 600,
     });
+  });
+
+  it("connects a Mapepire system with the password from its standard input, on one job", async () => {
+    const realStdin = process.stdin;
+    delete process.env.DB2i_PASS;
+    const { sshKey: _key, sshTechnique: _technique, ...config } = system.config;
+    system = { ...system, config };
+    try {
+      await startHost("typed-password");
+      client = await connectSession(system, {
+        spawnHost: vi.fn(),
+        password: "typed-password",
+      });
+    } finally {
+      Object.defineProperty(process, "stdin", {
+        value: realStdin,
+        configurable: true,
+      });
+    }
+
+    expect(pool.setPoolSize).toHaveBeenCalledWith({
+      startingSize: 1,
+      maxSize: 1,
+    });
+    expect(process.env.DB2i_PASS).toBe("typed-password");
+    expect(process.env.DB2i_SSH_KEY).toBeUndefined();
+    expect(client.info).toMatchObject({ system: "dev", transport: "mapepire" });
+    expect(client.info.technique).toBeUndefined();
   });
 
   it("runs single-fetch and paginated statements on the pool", async () => {

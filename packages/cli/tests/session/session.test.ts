@@ -51,6 +51,7 @@ describe.runIf(unix)("SSH sessions", () => {
         system: resolved.name,
         host: resolved.config.host,
         user: resolved.config.user,
+        transport: "ssh",
         technique: "tcp",
         version: "test",
       },
@@ -158,7 +159,7 @@ describe.runIf(unix)("SSH sessions", () => {
 
   it("makes the socket and its directory private to the user", async () => {
     await open();
-    const socket = currentSocket(system);
+    const socket = currentSocket(system)!;
     expect(statSync(socket).mode & 0o777).toBe(0o600);
     expect(statSync(path.dirname(socket)).mode & 0o777).toBe(0o700);
   });
@@ -189,7 +190,7 @@ describe.runIf(unix)("SSH sessions", () => {
     });
     await vi.waitFor(() => expect(stopped).toEqual([1]));
     expect(close).toHaveBeenCalledTimes(1);
-    expect(existsSync(currentSocket(system))).toBe(false);
+    expect(existsSync(currentSocket(system)!)).toBe(false);
 
     // The next command opens a new session
     await open();
@@ -222,11 +223,11 @@ describe.runIf(unix)("SSH sessions", () => {
     const waiting = open().catch((e) => e);
     await vi.waitFor(async () => expect(await ownSessions()).toHaveLength(1));
 
-    await stopSession(currentSocket(system));
+    await stopSession(currentSocket(system)!);
 
     const error = await waiting;
     expect(error).toBeInstanceOf(McpError);
-    expect(error.message).toContain("The SSH session was closed (disconnect)");
+    expect(error.message).toContain("The session was closed (disconnect)");
     // No second session host was started
     expect(spawnHost).toHaveBeenCalledTimes(1);
   });
@@ -249,7 +250,7 @@ describe.runIf(unix)("SSH sessions", () => {
   });
 
   it("replaces the socket file of a session host that died", async () => {
-    const socket = currentSocket(system);
+    const socket = currentSocket(system)!;
     await open();
     clients[0]!.close();
     // A host killed with SIGKILL leaves its socket file behind

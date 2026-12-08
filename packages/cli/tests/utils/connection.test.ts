@@ -22,6 +22,8 @@ describe("connectSystem", () => {
       timeout: 60,
       maxRows: 5000,
       ignoreUnauthorized: true,
+      // These tests cover the DB2i_* variables, not the session
+      keepSession: false,
     },
     source: "flag",
   };

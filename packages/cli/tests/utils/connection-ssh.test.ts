@@ -1,6 +1,7 @@
 /**
- * @fileoverview connectSystem for a system with an SSH key: key only, no
- * password, and an SSH session unless the command asks for a fresh one.
+ * @fileoverview connectSystem and sessions: an SSH system uses its key and
+ * no password, a Mapepire system its password, and both share a session
+ * unless the command asks for a fresh one.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -69,7 +70,9 @@ describe("connectSystem with an SSH key", () => {
     const cleanup = await connectSystem(system);
 
     expect(resolvePassword).not.toHaveBeenCalled();
-    expect(connectSession).toHaveBeenCalledWith(system);
+    expect(connectSession).toHaveBeenCalledWith(system, {
+      password: undefined,
+    });
     expect(setServiceQueryExecutor).toHaveBeenLastCalledWith(session);
     expect(process.env.DB2i_PASS).toBeUndefined();
     expect(process.env).toMatchObject({
@@ -131,10 +134,27 @@ describe("connectSystem with an SSH key", () => {
   it("keeps a password system off SSH when the shell sets DB2i_SSH_KEY", async () => {
     process.env.DB2i_SSH_KEY = "/some/key";
     const { sshKey: _key, ...config } = system.config;
-    await connectSystem({ ...system, config });
+    await connectSystem({ ...system, config }, { fresh: true });
 
     expect(process.env.DB2i_SSH_KEY).toBeUndefined();
     expect(process.env.DB2i_PASS).toBe("prompted-password");
     expect(connectSession).not.toHaveBeenCalled();
+  });
+
+  it("hands a Mapepire system's password to its session", async () => {
+    const session = { close: vi.fn() };
+    connectSession.mockResolvedValue(session);
+    const { sshKey: _key, ...config } = system.config;
+    const passwordSystem = { ...system, config };
+
+    const cleanup = await connectSystem(passwordSystem);
+
+    expect(resolvePassword).toHaveBeenCalled();
+    expect(connectSession).toHaveBeenCalledWith(passwordSystem, {
+      password: "prompted-password",
+    });
+    expect(setServiceQueryExecutor).toHaveBeenLastCalledWith(session);
+    await cleanup();
+    expect(session.close).toHaveBeenCalled();
   });
 });

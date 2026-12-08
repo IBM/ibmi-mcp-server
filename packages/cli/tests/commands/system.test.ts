@@ -27,8 +27,18 @@ const { listSessions, stopSession } = vi.hoisted(() => ({
 vi.mock("../../src/session/client.js", () => ({
   listSessions,
   stopSession,
+  // Like the real one: unknown for a system whose password is typed
   currentSocket: vi.fn(
-    ({ name }: { name: string }) => `/home/user/.ibmi/run/${name}-current.sock`,
+    ({
+      name,
+      config,
+    }: {
+      name: string;
+      config: { sshKey?: string; password?: string };
+    }) =>
+      config.sshKey || config.password
+        ? `/home/user/.ibmi/run/${name}-current.sock`
+        : undefined,
   ),
 }));
 
@@ -1338,6 +1348,7 @@ describe("ibmi system status and disconnect", () => {
       system,
       host: `${system}.example.com`,
       user: "MYUSER",
+      transport: "ssh",
       technique: "tcp",
       pid: 48211,
       version: "0.0.0",
@@ -1398,8 +1409,26 @@ describe("ibmi system status and disconnect", () => {
         SESSION: "open · idle 3:10 of 10:00",
         PID: 48211,
       },
-      { SYSTEM: "prod", TRANSPORT: "mapepire", SESSION: "-", PID: "" },
+      { SYSTEM: "prod", TRANSPORT: "mapepire", SESSION: "closed", PID: "" },
     ]);
+  });
+
+  it("should show the session of a system whose password is typed, by its name", async () => {
+    const open = session("prod", "/home/user/.ibmi/run/prod-abc.sock");
+    open.info = {
+      ...open.info,
+      transport: "mapepire",
+      technique: undefined,
+    } as unknown as typeof open.info;
+    listSessions.mockResolvedValue([open]);
+    const output = await run("status", "--format", "json");
+    const rows = JSON.parse(output).data as Record<string, unknown>[];
+    expect(rows[1]).toEqual({
+      SYSTEM: "prod",
+      TRANSPORT: "mapepire",
+      SESSION: "open · idle 3:10 of 10:00",
+      PID: 48211,
+    });
   });
 
   it("should show a closed session and a session opened with earlier settings", async () => {

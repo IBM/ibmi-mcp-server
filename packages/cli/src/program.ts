@@ -60,7 +60,7 @@ export function createProgram(): Command {
     .option("--watch <seconds>", "Re-run command at interval (seconds)")
     .option(
       "--fresh",
-      "Connect for this command only; do not use or open an SSH session",
+      "Connect for this command only; do not use or open a session",
     )
     .option("--output <path>", "Write output to file instead of stdout");
 

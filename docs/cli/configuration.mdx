@@ -71,7 +71,7 @@ systems:
 | `sshKey` | string | — | Connect over SSH with this private key. See [SSH Connections](#ssh-connections) |
 | `sshHostKeySha256` | string | — | Expected SSH host key fingerprint |
 | `sshTechnique` | `tcp` \| `cli` | `tcp` | JDBC technique over SSH |
-| `keepSession` | boolean | `true` | Keep an SSH session open between commands |
+| `keepSession` | boolean | `true` | Keep a session open between commands. See [Sessions](#sessions) |
 
 ---
 
@@ -170,21 +170,22 @@ systems:
 | `sshKey` | — | Path to a private key, absolute or starting with `~/`. The system then connects over SSH |
 | `sshHostKeySha256` | — | Expected host key fingerprint (`SHA256:<base64>` from `ssh-keygen -lf`, or 64 hex chars). Without it the host key is **not** verified |
 | `sshTechnique` | `tcp` | JDBC technique on the IBM i: `tcp` (JTOpen, a `QZDASOINIT` job) or `cli` (the native driver, often faster) |
-| `keepSession` | `true` | Keep an SSH session open between commands (see below) |
 
 - SSH uses key authentication only. The CLI never asks for a password for an SSH system, and never sends one over SSH.
 - Key setup, supported key formats and host key verification are the same as for the MCP server: see [SSH Transport](/configuration#ssh-transport).
 - `DB2i_SSH_PASSPHRASE` (encrypted keys) and `DB2i_SSH_PORT` (default `22`) are read from the environment.
 - With the [legacy `DB2i_*` fallback](#system-resolution-order), `DB2i_SSH_KEY` and `DB2i_SSH_HOST_KEY_SHA256` select SSH in the same way.
 
-### SSH sessions
+---
 
-An SSH connection takes a few seconds to open (SSH, a Java start and the database connection). So that only the first command pays for it, the CLI keeps an SSH **session** open for each system:
+## Sessions
 
-- The first command on the system opens the session. It starts a small background process, the session host, that holds the SSH connection and one SQL job.
-- Later commands send their SQL to the session host. They take well under a second.
-- A session closes after 10 minutes with no command (`IBMI_SESSION_IDLE_SECONDS` changes this), when a statement times out, or with `ibmi system disconnect`.
-- Changed connection settings, or a new CLI version, open a new session. The old one closes when it is idle.
+Opening a connection to an IBM i takes time: about a second for the Mapepire daemon (a WebSocket, TLS and a database sign-on), and a few seconds over SSH (SSH, a Java start and the database connection). So that only the first command pays for it, the CLI keeps a **session** open for each system, whichever way it connects:
+
+- The first command on the system opens the session. It starts a small background process, the session host, that holds the connection and one SQL job.
+- Later commands send their SQL to the session host. On a Mapepire system a command that took about 1.2 s then takes about 0.4 s, most of which is starting Node.js.
+- A session closes after 10 minutes with no command (`IBMI_SESSION_IDLE_SECONDS` changes this), when a statement times out or the connection is lost, or with `ibmi system disconnect`.
+- Changed connection settings (host, port, user, password, TLS verification, SSH key, `DB2i_JDBC_OPTIONS`, the `IBMI_PAGINATION_*` limits), or a new CLI version, open a new session. The old one closes when it is idle.
 
 ```bash
 ibmi system status            # the transport and session of each system
@@ -197,9 +198,11 @@ ibmi sql "VALUES 1" --fresh   # connect for this command only
 All commands on one system share one SQL job while the session is open. What one command sets stays for the next one: `SET SCHEMA`, temporary tables in `SESSION`, uncommitted changes. Run `ibmi system disconnect <name>` or use `--fresh` for a clean job. Set `keepSession: false` (or `system add --no-keep-session`) to open a new connection for every command.
 </Warning>
 
-The session host listens on a socket in `~/.ibmi/run/` that only your OS user can open (directory `0700`, socket `0600`). It gets the system's host, user and key path, never a password. Its log, in the same directory, records when it starts and stops and any connection error, never SQL.
+The session host listens on a socket in `~/.ibmi/run/` that only your OS user can open (directory `0700`, socket `0600`). For an SSH system it gets the host, user and key path, and no password. For a Mapepire system the starting command passes the password once on the host's standard input, so it never appears in the host's arguments or environment, where other processes could read it; the host keeps it in memory until the session closes. Its log, in the same directory, records when it starts and stops and any connection error, never SQL or a password.
 
-Not covered by sessions: systems with a password (Mapepire daemon), and `ibmi sql --system a,b` runs on several systems, which open their own connections. `ibmi system test` always opens a new connection.
+While a session is open, any process running as your OS user can send SQL to it, as it could with your SSH key or a password stored in the config file. For a system whose password you type at each prompt, this is a change: the open session runs SQL for up to 10 minutes without that password. Set `keepSession: false` on such a system if that matters to you. A command on that system still asks for the password, because the CLI finds the session by its settings, password included.
+
+Not covered by sessions: `ibmi sql --system a,b` runs on several systems, which open their own connections, and `ibmi system test`, which always opens a new connection.
 
 ---
 
@@ -226,10 +229,10 @@ ibmi system default prod
 # Add a system that connects over SSH
 ibmi system add dev --host dev400.example.com --user DEVUSER --ssh-key ~/.ssh/id_ed25519
 
-# Show the transport and SSH session of each system
+# Show the transport and session of each system
 ibmi system status
 
-# Close the SSH session of a system
+# Close the session of a system
 ibmi system disconnect dev
 
 # Test connectivity

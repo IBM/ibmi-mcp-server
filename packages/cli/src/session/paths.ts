@@ -1,5 +1,5 @@
 /**
- * @fileoverview Where the SSH session of a system lives: its socket and log
+ * @fileoverview Where the session of a system lives: its socket and log
  * file under `~/.ibmi/run/`. The file name holds a digest of the settings the
  * session was opened with, so changed settings give a new session.
  *
@@ -89,7 +89,11 @@ export function sessionTechnique(config: SystemConfig): "tcp" | "cli" {
  * Digest of everything that decides what a session connects to and how.
  * Two commands share a session only when it is equal.
  */
-function settingsDigest(resolved: ResolvedSystem, version: string): string {
+function settingsDigest(
+  resolved: ResolvedSystem,
+  version: string,
+  password: string | undefined,
+): string {
   const config = resolved.config;
   const keyPath = expandHome(config.sshKey ?? "");
   let keyChanged = 0;
@@ -111,6 +115,16 @@ function settingsDigest(resolved: ResolvedSystem, version: string): string {
         sessionTechnique(config),
         process.env.DB2i_SSH_PORT ?? null,
         process.env.DB2i_JDBC_OPTIONS ?? null,
+        config.port,
+        config.ignoreUnauthorized,
+        // A changed password is a new session. Only its digest is kept here.
+        config.sshKey || !password
+          ? null
+          : createHash("sha256").update(password).digest("hex"),
+        // Read by the session host when a statement runs
+        process.env.IBMI_PAGINATION_MAX_ROWS ?? null,
+        process.env.IBMI_PAGINATION_DEFAULT_PAGE_SIZE ?? null,
+        process.env.MCP_POOL_QUERY_TIMEOUT_MS ?? null,
       ]),
     )
     .digest("hex")
@@ -127,12 +141,16 @@ export function pipePrefix(): string {
   return `ibmi-${safeName(userInfo().username)}-`;
 }
 
-/** The socket and log file of the session for this system and CLI version. */
+/**
+ * The socket and log file of the session for this system, CLI version and
+ * password (`undefined` for an SSH system).
+ */
 export function sessionFiles(
   resolved: ResolvedSystem,
   version: string,
+  password?: string,
 ): SessionFiles {
-  const base = `${safeName(resolved.name)}-${settingsDigest(resolved, version)}`;
+  const base = `${safeName(resolved.name)}-${settingsDigest(resolved, version, password)}`;
   const log = path.join(runDir(), `${base}.log`);
   if (process.platform === "win32") {
     return { socket: `\\\\.\\pipe\\${pipePrefix()}${base}`, log };

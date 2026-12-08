@@ -307,8 +307,8 @@ async function executeTool(
     // fetchAllRows is set we paginate; rowsToFetch (if present) becomes
     // the per-fetch page size. Otherwise rowsToFetch caps the single-shot
     // execute() call.
-    // Through the query router: the statement goes to the SSH session when
-    // the system has one open.
+    // Through the query router: the statement goes to the session when the
+    // system has one open.
     const result = tool.fetchAllRows
       ? await executeQueryWithPagination(processedSql, bindingParams, ctx, {
           rowsToFetch: tool.rowsToFetch,
