@@ -7,12 +7,8 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m'
+# shellcheck source=release-common.sh
+source "$SCRIPT_DIR/release-common.sh"
 
 echo -e "${RED}═══════════════════════════════════════════════════════════${NC}"
 echo -e "${RED}  IBM i MCP Server monorepo - Undo Release${NC}"
@@ -20,14 +16,6 @@ echo -e "${RED}═════════════════════�
 echo ""
 
 cd "$REPO_ROOT"
-
-RELEASE_FILES=(
-    package.json
-    package-lock.json
-    CHANGELOG.md
-    packages/server/package.json
-    packages/cli/package.json
-)
 
 UNCOMMITTED_CHANGES=false
 RELEASE_COMMIT=false
@@ -63,22 +51,24 @@ if [ "$UNCOMMITTED_CHANGES" = true ] && [ "$RELEASE_COMMIT" = false ]; then
     exit 0
 fi
 
-# Scenario B: release committed on a release/v<version> branch
+# Scenario B: release committed on a release/<tags> branch
 if [ "$RELEASE_COMMIT" = true ]; then
     BRANCH=$(git rev-parse --abbrev-ref HEAD)
-    VERSION=$(node -p "require('./package.json').version")
 
-    if [ "$BRANCH" != "release/v$VERSION" ]; then
-        echo -e "${RED}Error: HEAD is a release commit but the branch is '$BRANCH', not 'release/v$VERSION'${NC}"
+    if [[ "$BRANCH" != release/* ]]; then
+        echo -e "${RED}Error: HEAD is a release commit but the branch is '$BRANCH', not a release/ branch${NC}"
         echo "Undo only works on an unmerged release branch."
         exit 1
     fi
 
-    if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
-        echo -e "${RED}Error: v$VERSION is already released (tag v$VERSION exists on origin)${NC}"
-        echo "A published npm version cannot be reused. Release a new patch version instead."
-        exit 1
-    fi
+    for pkg in $(bumped_packages HEAD~1 HEAD); do
+        TAG="$(tag_prefix "$pkg")$(pkg_version "$pkg" HEAD)"
+        if remote_tag_exists "$TAG"; then
+            echo -e "${RED}Error: $TAG is already released (the tag exists on origin)${NC}"
+            echo "A published npm version cannot be reused. Release a new patch version instead."
+            exit 1
+        fi
+    done
 
     echo -e "${BLUE}Detected: Release commit on $BRANCH${NC}"
     echo ""
@@ -95,7 +85,7 @@ if [ "$RELEASE_COMMIT" = true ]; then
     fi
 
     if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-        gh pr close "$BRANCH" --repo IBM/ibmi-mcp-server --delete-branch \
+        gh pr close "$BRANCH" --repo "$REPO" --delete-branch \
             || git push origin --delete "$BRANCH"
         echo -e "${GREEN}✓ Closed the release PR and deleted origin/$BRANCH${NC}"
     fi

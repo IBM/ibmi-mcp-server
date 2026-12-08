@@ -2,22 +2,27 @@
 # Release
 # ===============================================================
 #
-# A release is a pull request made by `/release` (see RELEASING.md). It bumps
-# the version in package.json and adds .github/release-notes/v<version>.md.
+# The two packages release independently, each with its own version and tag:
+#
+#   @ibm/ibmi-mcp-server  packages/server  tag v<version>      (plus the image)
+#   @ibm/ibmi-cli         packages/cli     tag cli-v<version>
+#
+# A release is a pull request made by `/release` (see RELEASING.md). It bumps the
+# version in packages/<pkg>/package.json and adds the package's release notes.
 # Merging it to main starts this workflow:
 #
-#   plan      read the version; stop if tag v<version> already exists
+#   plan      scripts/release-plan.mjs picks the packages whose tag is new
 #   verify    build, typecheck, lint, test
 #   approve   the only manual step (Release environment)
-#   tag       create tag v<version> on the merged commit
-#   npm       publish @ibm/ibmi-mcp-server, then @ibm/ibmi-cli (trusted publishing)
-#   docker    build amd64 / arm64 / ppc64le images
-#   manifest  multi-arch manifest; moves `latest` (needs npm to have succeeded)
-#   github    create the GitHub Release from the release notes file
+#   tag       create each package's tag on the merged commit
+#   npm       publish the planned packages, server first (trusted publishing)
+#   docker    build amd64 / arm64 / ppc64le images (server releases only)
+#   manifest  multi-arch manifest; moves `latest` (server releases only)
+#   github    create one GitHub Release per package from its release notes
 #
 # Every publishing step skips work that is already done, so a failed run can be
-# finished with "Re-run failed jobs". Once tag v<version> exists, a release can
-# also be finished by running this workflow by hand on that tag
+# finished with "Re-run failed jobs". Once a package's tag exists, its release
+# can also be finished by running this workflow by hand on that tag
 # (workflow_dispatch). Every job builds the commit the run started from.
 #
 # npm publishes through trusted publishing (OIDC). Each package on npmjs.com
@@ -30,7 +35,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: [package.json]
+    paths: ['packages/*/package.json']
   workflow_dispatch:
 
 concurrency:
@@ -48,59 +53,22 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release: ${{ steps.plan.outputs.release }}
-      version: ${{ steps.plan.outputs.version }}
-      prerelease: ${{ steps.plan.outputs.prerelease }}
+      server_release: ${{ steps.plan.outputs.server_release }}
+      server_version: ${{ steps.plan.outputs.server_version }}
+      server_tag: ${{ steps.plan.outputs.server_tag }}
+      server_prerelease: ${{ steps.plan.outputs.server_prerelease }}
+      cli_release: ${{ steps.plan.outputs.cli_release }}
+      cli_version: ${{ steps.plan.outputs.cli_version }}
+      cli_tag: ${{ steps.plan.outputs.cli_tag }}
+      cli_prerelease: ${{ steps.plan.outputs.cli_prerelease }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the plan diffs packages/server against its last tag
 
-      - name: Decide whether to release
+      - name: Decide what to release
         id: plan
-        run: |
-          case "$GITHUB_REF" in
-            refs/heads/main | refs/tags/v*) ;;
-            *)
-              echo "::error::Run this workflow from main or from a v* tag (got $GITHUB_REF)."
-              exit 1
-              ;;
-          esac
-
-          V=$(node -p "require('./package.json').version")
-          if [[ "$GITHUB_REF" == refs/tags/* ]] && [ "$GITHUB_REF" != "refs/tags/v$V" ]; then
-            echo "::error::Tag ${GITHUB_REF#refs/tags/} does not match package.json version $V."
-            exit 1
-          fi
-          for p in packages/server packages/cli; do
-            PV=$(node -p "require('./$p/package.json').version")
-            if [ "$PV" != "$V" ]; then
-              echo "::error::$p/package.json is $PV but package.json is $V. Run scripts/sync-workspace-versions.mjs."
-              exit 1
-            fi
-          done
-
-          TAG_SHA=$(git ls-remote origin "refs/tags/v$V^{}" | cut -f1)
-          [ -n "$TAG_SHA" ] || TAG_SHA=$(git ls-remote origin "refs/tags/v$V" | cut -f1)
-
-          # Every job builds GITHUB_SHA. A tag on this same commit means a re-run
-          # of this release, so keep going. A tag on another commit means this
-          # version was released from that commit.
-          if [ -n "$TAG_SHA" ] && [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
-            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-              echo "Tag v$V already exists on another commit; package.json changed without a version bump. Nothing to release."
-              echo "release=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "::error::v$V is tagged on another commit. To finish that release, run this workflow on tag v$V."
-            exit 1
-          fi
-
-          PRERELEASE=false
-          case "$V" in *-*) PRERELEASE=true ;; esac
-          {
-            echo "release=true"
-            echo "version=$V"
-            echo "prerelease=$PRERELEASE"
-          } >> "$GITHUB_OUTPUT"
-          echo "Releasing v$V from $GITHUB_SHA"
+        run: node scripts/release-plan.mjs
 
   verify:
     needs: plan
@@ -135,18 +103,22 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Create tag v${{ needs.plan.outputs.version }}
+      - name: Create tags
         env:
           GH_TOKEN: ${{ github.token }}
-          V: ${{ needs.plan.outputs.version }}
           SHA: ${{ github.sha }}
+          TAGS: >-
+            ${{ needs.plan.outputs.server_release == 'true' && needs.plan.outputs.server_tag || '' }}
+            ${{ needs.plan.outputs.cli_release == 'true' && needs.plan.outputs.cli_tag || '' }}
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$V" >/dev/null 2>&1; then
-            echo "Tag v$V already exists."
-          else
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$V" -f sha="$SHA" >/dev/null
-            echo "Created tag v$V at $SHA."
-          fi
+          for TAG in $TAGS; do
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+              echo "Tag $TAG already exists."
+            else
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" >/dev/null
+              echo "Created tag $TAG at $SHA."
+            fi
+          done
 
   npm:
     needs: [plan, tag]
@@ -173,22 +145,28 @@ jobs:
       # dependencies, so the CLI can be published right after.
       - name: Publish
         env:
-          V: ${{ needs.plan.outputs.version }}
-          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          SERVER: ${{ needs.plan.outputs.server_release }}:${{ needs.plan.outputs.server_prerelease }}
+          CLI: ${{ needs.plan.outputs.cli_release }}:${{ needs.plan.outputs.cli_prerelease }}
         run: |
-          DIST_TAG=latest
-          [ "$PRERELEASE" = "true" ] && DIST_TAG=next
-          for pkg in server cli; do
+          publish() {
+            local pkg=$1 release=${2%%:*} prerelease=${2##*:}
+            [ "$release" = "true" ] || return 0
+            local NAME V DIST_TAG=latest
             NAME=$(node -p "require('./packages/$pkg/package.json').name")
+            V=$(node -p "require('./packages/$pkg/package.json').version")
+            [ "$prerelease" = "true" ] && DIST_TAG=next
             if npm view "$NAME@$V" version >/dev/null 2>&1; then
               echo "$NAME@$V is already on npm. Skipping."
             else
               npm publish --workspace "packages/$pkg" --access public --tag "$DIST_TAG"
             fi
-          done
+          }
+          publish server "$SERVER"
+          publish cli "$CLI"
 
   docker:
     needs: [plan, tag]
+    if: needs.plan.outputs.server_release == 'true'
     name: docker (${{ matrix.suffix }})
     strategy:
       fail-fast: false
@@ -237,7 +215,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=${{ matrix.suffix }}-v${{ needs.plan.outputs.version }}
+            type=raw,value=${{ matrix.suffix }}-${{ needs.plan.outputs.server_tag }}
 
       - uses: docker/build-push-action@v6
         with:
@@ -253,6 +231,7 @@ jobs:
 
   manifest:
     needs: [plan, docker, npm]
+    if: needs.plan.outputs.server_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -271,8 +250,8 @@ jobs:
 
       - name: Create and push manifest
         env:
-          TAG: v${{ needs.plan.outputs.version }}
-          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          TAG: ${{ needs.plan.outputs.server_tag }}
+          PRERELEASE: ${{ needs.plan.outputs.server_prerelease }}
         run: |
           # A pre-release does not move `latest`.
           LATEST=()
@@ -285,37 +264,55 @@ jobs:
 
           docker buildx imagetools inspect "${IMAGE}:${TAG}"
 
+  # Runs after a CLI-only release too, when docker and manifest were skipped.
+  # A server release still needs the image to be published first.
   github:
     needs: [plan, npm, manifest]
+    if: >-
+      !cancelled() && needs.npm.result == 'success' &&
+      (needs.plan.outputs.server_release != 'true' || needs.manifest.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
 
-      - name: Create GitHub Release
+      - name: Create GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
-          V: ${{ needs.plan.outputs.version }}
-          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          SERVER: ${{ needs.plan.outputs.server_release }}:${{ needs.plan.outputs.server_prerelease }}:${{ needs.plan.outputs.server_tag }}
+          CLI: ${{ needs.plan.outputs.cli_release }}:${{ needs.plan.outputs.cli_prerelease }}:${{ needs.plan.outputs.cli_tag }}
         run: |
-          if gh release view "v$V" >/dev/null 2>&1; then
-            echo "Release v$V already exists."
-            exit 0
-          fi
+          # The server's release is the repository's "latest". A CLI release
+          # never takes that badge from it.
+          release() {
+            local pkg=$1 prefix=$2
+            IFS=: read -r rel pre tag <<< "$3"
+            [ "$rel" = "true" ] || return 0
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag already exists."
+              return 0
+            fi
 
-          NOTES=".github/release-notes/v$V.md"
-          if [ ! -f "$NOTES" ]; then
-            echo "::warning::$NOTES not found. Using the CHANGELOG.md section instead."
-            NOTES=$(mktemp)
-            awk -v v="$V" '
-              index($0, "## [" v "]") == 1 { on = 1; next }
-              on && /^## \[/ { exit }
-              on { print }
-            ' CHANGELOG.md > "$NOTES"
-          fi
+            local NOTES=".github/release-notes/$tag.md"
+            if [ ! -f "$NOTES" ]; then
+              echo "::warning::$NOTES not found. Using the packages/$pkg/CHANGELOG.md section instead."
+              NOTES=$(mktemp)
+              awk -v v="${tag#*v}" '
+                index($0, "## [" v "]") == 1 { on = 1; next }
+                on && /^## \[/ { exit }
+                on { print }
+              ' "packages/$pkg/CHANGELOG.md" > "$NOTES"
+            fi
 
-          FLAGS=(--latest)
-          [ "$PRERELEASE" = "true" ] && FLAGS=(--prerelease --latest=false)
+            local FLAGS=(--latest=false)
+            if [ "$pre" = "true" ]; then
+              FLAGS=(--prerelease --latest=false)
+            elif [ "$pkg" = "server" ]; then
+              FLAGS=(--latest)
+            fi
 
-          gh release create "v$V" --verify-tag --title "v$V" --notes-file "$NOTES" "${FLAGS[@]}"
+            gh release create "$tag" --verify-tag --title "${prefix}v${tag#*v}" --notes-file "$NOTES" "${FLAGS[@]}"
+          }
+          release server "" "$SERVER"
+          release cli "CLI " "$CLI"
