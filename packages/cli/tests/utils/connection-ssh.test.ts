@@ -9,15 +9,24 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 
-const { connectSession, setServiceQueryExecutor, resolvePassword, close } =
-  vi.hoisted(() => ({
-    connectSession: vi.fn(),
-    setServiceQueryExecutor: vi.fn(),
-    resolvePassword: vi.fn(async () => "prompted-password"),
-    close: vi.fn(async () => {}),
-  }));
+const {
+  connectSession,
+  setServiceQueryExecutor,
+  resolvePassword,
+  close,
+  SessionUnavailableError,
+} = vi.hoisted(() => ({
+  connectSession: vi.fn(),
+  setServiceQueryExecutor: vi.fn(),
+  resolvePassword: vi.fn(async () => "prompted-password"),
+  close: vi.fn(async () => {}),
+  SessionUnavailableError: class SessionUnavailableError extends Error {},
+}));
 
-vi.mock("../../src/session/client.js", () => ({ connectSession }));
+vi.mock("../../src/session/client.js", () => ({
+  connectSession,
+  SessionUnavailableError,
+}));
 vi.mock("../../src/config/credentials.js", () => ({ resolvePassword }));
 vi.mock("@ibm/ibmi-mcp-server/services", () => ({
   setServiceQueryExecutor,
@@ -86,6 +95,31 @@ describe("connectSystem with an SSH key", () => {
     await cleanup();
     expect(setServiceQueryExecutor).toHaveBeenLastCalledWith(undefined);
     expect(session.close).toHaveBeenCalled();
+  });
+
+  it("connects in the command when no session host can start", async () => {
+    connectSession.mockRejectedValue(
+      new SessionUnavailableError("Could not open a session"),
+    );
+    const stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+
+    const cleanup = await connectSystem(system);
+
+    expect(stderr).toHaveBeenCalledWith(
+      expect.stringContaining("Connecting for this command only"),
+    );
+    stderr.mockRestore();
+    expect(setServiceQueryExecutor).not.toHaveBeenCalled();
+    await cleanup();
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("does not connect again when the session host's sign-on failed", async () => {
+    connectSession.mockRejectedValue(new Error("IBM i sign-on failed"));
+    await expect(connectSystem(system)).rejects.toThrow("sign-on failed");
+    expect(close).not.toHaveBeenCalled();
   });
 
   it("connects in the command with --fresh", async () => {

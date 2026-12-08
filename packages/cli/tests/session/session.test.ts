@@ -197,6 +197,19 @@ describe.runIf(unix)("SSH sessions", () => {
     expect(spawnHost).toHaveBeenCalledTimes(2);
   });
 
+  it("closes the session when a command ends while its statement runs", async () => {
+    execute.mockImplementationOnce(() => new Promise(() => {}));
+    const client = await open();
+    void client.executeQuery("CALL SLOW()").catch(() => {});
+    await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+
+    // As when the user presses Ctrl+C: the command's socket closes
+    client.close();
+
+    await vi.waitFor(() => expect(stopped).toEqual([0]));
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("gives the command the error when the session cannot connect", async () => {
     connect.mockRejectedValue(
       new McpError(

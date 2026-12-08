@@ -196,6 +196,8 @@ ibmi sql "VALUES 1" --fresh   # connect for this command only
 
 <Warning>
 All commands on one system share one SQL job while the session is open. What one command sets stays for the next one: `SET SCHEMA`, temporary tables in `SESSION`, uncommitted changes. Run `ibmi system disconnect <name>` or use `--fresh` for a clean job. Set `keepSession: false` (or `system add --no-keep-session`) to open a new connection for every command.
+
+Because the job is shared, commands on one system run one at a time: a command started while another one's statement runs waits for it. Use `--fresh` for a command that must not wait. A command you stop with Ctrl+C while its statement runs closes the session, which ends the statement, and the next command opens a new session.
 </Warning>
 
 The session host listens on a socket in `~/.ibmi/run/` that only your OS user can open (directory `0700`, socket `0600`). For an SSH system it gets the host, user and key path, and no password. For a Mapepire system the starting command passes the password once on the host's standard input, so it never appears in the host's arguments or environment, where other processes could read it; the host keeps it in memory until the session closes. Its log, in the same directory, records when it starts and stops and any connection error, never SQL or a password.

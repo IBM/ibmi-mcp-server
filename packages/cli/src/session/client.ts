@@ -171,9 +171,19 @@ export interface OpenSessionOptions {
 }
 
 /**
+ * No session host could be reached: its directory is not usable, or the
+ * host never listened. No host has tried to sign on, so the command can
+ * connect in its own process instead.
+ */
+export class SessionUnavailableError extends Error {
+  override name = "SessionUnavailableError";
+}
+
+/**
  * Opens the session of a system: connects to its session host, or starts
  * one and waits until it has connected to the IBM i.
  *
+ * @throws {SessionUnavailableError} when no session host could be reached.
  * @throws the error of the connection when the session host could not
  *   connect, as an `McpError`.
  */
@@ -182,11 +192,17 @@ export async function connectSession(
   options: OpenSessionOptions = {},
 ): Promise<SessionClient> {
   const spawnHost = options.spawnHost ?? spawnSessionHost;
-  ensureRunDir();
-  const files = sessionFiles(resolved, getVersion(), options.password);
-  if (process.platform !== "win32")
-    ensurePrivateDir(path.dirname(files.socket));
+  let files: SessionFiles;
+  try {
+    ensureRunDir();
+    files = sessionFiles(resolved, getVersion(), options.password);
+    if (process.platform !== "win32")
+      ensurePrivateDir(path.dirname(files.socket));
+  } catch (error) {
+    throw new SessionUnavailableError((error as Error).message);
+  }
 
+  let reached = false;
   for (let attempt = 0; attempt < 2; attempt++) {
     const attempt = await connectOrCode(files.socket);
     let socket = "socket" in attempt ? attempt.socket : undefined;
@@ -209,6 +225,7 @@ export async function connectSession(
       socket = await waitForListen(files.socket, LISTEN_TIMEOUT_MS, hostExited);
       if (!socket) break;
     }
+    reached = true;
 
     const reader = readMessages<HostMessage>(socket);
     const reply = await new Promise<HostMessage | undefined>((resolve) => {
@@ -235,10 +252,9 @@ export async function connectSession(
   }
 
   const reason = lastLogLine(files.log);
-  throw await toError({
-    code: -32000,
-    message: `Could not open a session for system "${resolved.name}"${reason ? `: ${reason}` : ""}. Log: ${files.log}`,
-  });
+  const message = `Could not open a session for system "${resolved.name}"${reason ? `: ${reason}` : ""}. Log: ${files.log}`;
+  if (!reached) throw new SessionUnavailableError(message);
+  throw await toError({ code: -32000, message });
 }
 
 /** A connection to an open session. Sends statements to its SQL job. */

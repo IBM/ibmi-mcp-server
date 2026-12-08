@@ -6,8 +6,15 @@
  * @module cli/session/paths
  */
 
-import { createHash } from "crypto";
-import { chmodSync, lstatSync, mkdirSync, statSync } from "fs";
+import { createHash, createHmac, randomBytes } from "crypto";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "fs";
 import { homedir, userInfo } from "os";
 import path from "path";
 import type { ResolvedSystem, SystemConfig } from "../config/types.js";
@@ -86,6 +93,27 @@ export function sessionTechnique(config: SystemConfig): "tcp" | "cli" {
 }
 
 /**
+ * A random secret of this OS user, in `~/.ibmi/run/secret` (mode 0600),
+ * made on first use. Two commands that make it at once keep the first one.
+ */
+function userSecret(): string {
+  const file = path.join(ensureRunDir(), "secret");
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    try {
+      writeFileSync(file, randomBytes(32).toString("hex"), {
+        mode: 0o600,
+        flag: "wx",
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    return readFileSync(file, "utf8");
+  }
+}
+
+/**
  * Digest of everything that decides what a session connects to and how.
  * Two commands share a session only when it is equal.
  */
@@ -117,10 +145,13 @@ function settingsDigest(
         process.env.DB2i_JDBC_OPTIONS ?? null,
         config.port,
         config.ignoreUnauthorized,
-        // A changed password is a new session. Only its digest is kept here.
+        // A changed password is a new session. The socket name ends up
+        // readable by others (every user can list Windows named pipes), so
+        // the password goes in only as a digest keyed with a secret of this
+        // user, which no one can test guessed passwords against.
         config.sshKey || !password
           ? null
-          : createHash("sha256").update(password).digest("hex"),
+          : createHmac("sha256", userSecret()).update(password).digest("hex"),
         // Read by the session host when a statement runs
         process.env.IBMI_PAGINATION_MAX_ROWS ?? null,
         process.env.IBMI_PAGINATION_DEFAULT_PAGE_SIZE ?? null,

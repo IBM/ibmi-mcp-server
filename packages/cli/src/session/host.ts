@@ -78,6 +78,8 @@ export async function startSessionHost(
   let stopping: Promise<void> | undefined;
   const clients = new Set<Socket>();
   const waiting = new Set<Socket>();
+  /** Statements of each command that have not finished yet. */
+  const clientInFlight = new Map<Socket, number>();
 
   const info = (): SessionInfo => ({
     ...options.info,
@@ -146,6 +148,7 @@ export async function startSessionHost(
       return;
     }
     inFlight++;
+    clientInFlight.set(client, (clientInFlight.get(client) ?? 0) + 1);
     lastUsed = Date.now();
     let reply: HostMessage;
     let fatal = false;
@@ -162,6 +165,7 @@ export async function startSessionHost(
       };
     } finally {
       inFlight--;
+      clientInFlight.set(client, (clientInFlight.get(client) ?? 1) - 1);
       lastUsed = Date.now();
     }
     send(client, reply);
@@ -178,6 +182,13 @@ export async function startSessionHost(
     client.on("close", () => {
       clients.delete(client);
       waiting.delete(client);
+      // A command that ended (Ctrl+C) while its statement ran: the statement
+      // keeps the session's one SQL job busy, and every later command would
+      // wait for it. Closing the session ends the job and the statement.
+      if ((clientInFlight.get(client) ?? 0) > 0) {
+        void stop("a command ended while its statement ran");
+      }
+      clientInFlight.delete(client);
     });
     client.on("error", () => client.destroy());
     readMessages<ClientMessage>(client).handle((message) => {

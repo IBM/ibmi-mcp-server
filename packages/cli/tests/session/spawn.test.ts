@@ -2,7 +2,10 @@
  * @fileoverview What a command hands to a new session host process.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import path from "path";
 
 const { spawn, unref, stdin } = vi.hoisted(() => {
   const unref = vi.fn();
@@ -97,6 +100,19 @@ describe("spawnSessionHost", () => {
 });
 
 describe("sessionFiles", () => {
+  const originalHome = process.env.HOME;
+  let home: string;
+
+  // The password digest keeps a secret under ~/.ibmi/run: never the real one
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "ibmi-paths-"));
+    process.env.HOME = home;
+  });
+  afterEach(() => {
+    process.env.HOME = originalHome;
+    rmSync(home, { recursive: true, force: true });
+  });
+
   const prod: ResolvedSystem = {
     name: "prod",
     source: "flag",
@@ -131,5 +147,17 @@ describe("sessionFiles", () => {
       ).socket,
     ).not.toBe(base);
     expect(base).not.toContain("one");
+  });
+
+  it("keys the password digest with a secret of the user, kept private", () => {
+    const base = sessionFiles(prod, "1.0.0", "one").socket;
+    const secret = path.join(home, ".ibmi", "run", "secret");
+    if (process.platform !== "win32") {
+      expect(statSync(secret).mode & 0o777).toBe(0o600);
+    }
+
+    // Another user's secret gives another name for the same password
+    writeFileSync(secret, "another-secret");
+    expect(sessionFiles(prod, "1.0.0", "one").socket).not.toBe(base);
   });
 });

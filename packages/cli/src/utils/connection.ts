@@ -103,15 +103,25 @@ export async function connectSystem(
   applySystemEnv(resolved, password);
 
   if (usesSession(resolved, options)) {
-    const { connectSession } = await import("../session/client.js");
+    const { connectSession, SessionUnavailableError } =
+      await import("../session/client.js");
     const { setServiceQueryExecutor } =
       await import("@ibm/ibmi-mcp-server/services");
-    const session = await connectSession(resolved, { password });
-    setServiceQueryExecutor(session);
-    return async () => {
-      setServiceQueryExecutor(undefined);
-      session.close();
-    };
+    try {
+      const session = await connectSession(resolved, { password });
+      setServiceQueryExecutor(session);
+      return async () => {
+        setServiceQueryExecutor(undefined);
+        session.close();
+      };
+    } catch (error) {
+      // No session host could start here (a read-only home, a sandbox that
+      // allows no sockets or background processes): connect in this process
+      if (!(error instanceof SessionUnavailableError)) throw error;
+      process.stderr.write(
+        `Warning: ${error.message}. Connecting for this command only.\n`,
+      );
+    }
   }
 
   // Return cleanup function
