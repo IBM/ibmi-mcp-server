@@ -1,6 +1,6 @@
 /**
  * @fileoverview The session host: a background process that holds the
- * connection and SQL job of one system (over SSH or to the Mapepire daemon) and runs the statements of later
+ * connection and SQL jobs of one system (over SSH or to the Mapepire daemon) and runs the statements of later
  * `ibmi` commands on it. It listens on a Unix socket (a named pipe on
  * Windows) that only its own OS user can open.
  *
@@ -44,6 +44,13 @@ export interface SessionHostOptions {
     "system" | "host" | "user" | "transport" | "technique" | "version"
   >;
   idleTimeoutMs: number;
+  /**
+   * The session has one SQL job, which every command uses (SSH, or a pool of
+   * one). A statement that timed out or whose command ended may still hold
+   * that job, so the session closes. With more jobs the pool closes only the
+   * job concerned, and the session stays open for the other commands.
+   */
+  sharedJob: boolean;
   /** Opens the connection and the SQL job. */
   connect(): Promise<void>;
   /** Runs one statement on the job. */
@@ -156,7 +163,7 @@ export async function startSessionHost(
       const result = await options.execute(request);
       reply = { type: "result", id: request.id, ok: true, result };
     } catch (error) {
-      fatal = isFatalSessionError(error);
+      fatal = options.sharedJob && isFatalSessionError(error);
       reply = {
         type: "result",
         id: request.id,
@@ -185,7 +192,9 @@ export async function startSessionHost(
       // A command that ended (Ctrl+C) while its statement ran: the statement
       // keeps the session's one SQL job busy, and every later command would
       // wait for it. Closing the session ends the job and the statement.
-      if ((clientInFlight.get(client) ?? 0) > 0) {
+      // With more jobs the statement holds only its own job, until it ends
+      // or times out.
+      if (options.sharedJob && (clientInFlight.get(client) ?? 0) > 0) {
         void stop("a command ended while its statement ran");
       }
       clientInFlight.delete(client);

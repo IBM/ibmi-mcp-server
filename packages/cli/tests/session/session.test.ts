@@ -42,6 +42,7 @@ describe.runIf(unix)("SSH sessions", () => {
   let execute: ReturnType<typeof vi.fn<(r: QueryRequest) => Promise<unknown>>>;
   let close: ReturnType<typeof vi.fn<() => Promise<void>>>;
   let idleTimeoutMs: number;
+  let sharedJob: boolean;
 
   /** Starts the session host in this process, as `ibmi session-host` would. */
   const spawnHost = vi.fn((resolved: ResolvedSystem, files: SessionFiles) => {
@@ -56,6 +57,7 @@ describe.runIf(unix)("SSH sessions", () => {
         version: "test",
       },
       idleTimeoutMs,
+      sharedJob,
       connect,
       execute,
       close,
@@ -109,6 +111,7 @@ describe.runIf(unix)("SSH sessions", () => {
     hosts = [];
     stopped = [];
     idleTimeoutMs = 60_000;
+    sharedJob = true;
     spawnHost.mockClear();
     connect = vi.fn(async () => {});
     execute = vi.fn(async (request: QueryRequest) => ({
@@ -208,6 +211,38 @@ describe.runIf(unix)("SSH sessions", () => {
 
     await vi.waitFor(() => expect(stopped).toEqual([0]));
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a session of several jobs open after a statement times out", async () => {
+    sharedJob = false;
+    execute.mockRejectedValueOnce(new McpError(-32004, "Query timed out"));
+    const client = await open();
+
+    await expect(client.executeQuery("CALL SLOW()")).rejects.toMatchObject({
+      code: -32004,
+    });
+    await expect(client.executeQuery("VALUES 2")).resolves.toMatchObject({
+      data: [{ SQL: "VALUES 2" }],
+    });
+    expect(stopped).toEqual([]);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("keeps a session of several jobs open when a command ends while its statement runs", async () => {
+    sharedJob = false;
+    execute.mockImplementationOnce(() => new Promise(() => {}));
+    const first = await open();
+    void first.executeQuery("CALL SLOW()").catch(() => {});
+    await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+    first.close();
+
+    // Another command runs on the session meanwhile
+    const second = await open();
+    await expect(second.executeQuery("VALUES 2")).resolves.toMatchObject({
+      data: [{ SQL: "VALUES 2" }],
+    });
+    expect(spawnHost).toHaveBeenCalledTimes(1);
+    expect(stopped).toEqual([]);
   });
 
   it("gives the command the error when the session cannot connect", async () => {

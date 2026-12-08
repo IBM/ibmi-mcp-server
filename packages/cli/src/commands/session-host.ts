@@ -20,6 +20,18 @@ import { getVersion } from "../version.js";
 /** Default idle time before a session closes: 5 minutes, as for the server pool (`MCP_POOL_IDLE_TIMEOUT_MS`). */
 const DEFAULT_IDLE_SECONDS = 300;
 
+/** Default number of SQL jobs a Mapepire session may open. */
+export const DEFAULT_POOL_SIZE = 4;
+
+/**
+ * Most SQL jobs of a Mapepire session (`IBMI_SESSION_POOL_SIZE`). An SSH
+ * session always has one.
+ */
+export function sessionPoolSize(): number {
+  const size = Number(process.env.IBMI_SESSION_POOL_SIZE);
+  return Number.isInteger(size) && size > 0 ? size : DEFAULT_POOL_SIZE;
+}
+
 function idleTimeoutMs(): number {
   const seconds = Number(process.env.IBMI_SESSION_IDLE_SECONDS);
   return (
@@ -65,8 +77,13 @@ async function runSessionHost(): Promise<void> {
   // Set before the server code reads its configuration
   applySystemEnv(resolved, password || undefined);
   const { IBMiConnectionPool } = await import("@ibm/ibmi-mcp-server/services");
-  // One SQL job, as over SSH: what one command sets holds for the next
-  IBMiConnectionPool.setPoolSize({ startingSize: 1, maxSize: 1 });
+  // One job to start with, and one more as soon as two commands run at once
+  const poolSize = ssh ? 1 : sessionPoolSize();
+  IBMiConnectionPool.setPoolSize({
+    startingSize: 1,
+    maxSize: poolSize,
+    growWhenBusy: 0,
+  });
 
   let host: Awaited<ReturnType<typeof startSessionHost>>;
   try {
@@ -81,6 +98,7 @@ async function runSessionHost(): Promise<void> {
         version: getVersion(),
       },
       idleTimeoutMs: idleTimeoutMs(),
+      sharedJob: poolSize === 1,
       connect: async () => {
         await IBMiConnectionPool.executeQuery(
           "VALUES 1",

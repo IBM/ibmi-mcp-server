@@ -156,6 +156,7 @@ function settingsDigest(
         process.env.IBMI_PAGINATION_MAX_ROWS ?? null,
         process.env.IBMI_PAGINATION_DEFAULT_PAGE_SIZE ?? null,
         process.env.MCP_POOL_QUERY_TIMEOUT_MS ?? null,
+        process.env.IBMI_SESSION_POOL_SIZE ?? null,
       ]),
     )
     .digest("hex")

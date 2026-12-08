@@ -31,6 +31,7 @@ vi.mock("@ibm/ibmi-mcp-server/services", async (importOriginal) => ({
 }));
 
 import { createProgram } from "../../src/program.js";
+import { sessionPoolSize } from "../../src/commands/session-host.js";
 import type { ResolvedSystem } from "../../src/config/types.js";
 import {
   SESSION_ENV,
@@ -151,9 +152,21 @@ describe.runIf(unix)("ibmi session-host", () => {
       technique: "cli",
       idleTimeoutSeconds: 300,
     });
+    // An SSH session has one SQL job
+    expect(pool.setPoolSize).toHaveBeenCalledWith(
+      expect.objectContaining({ maxSize: 1 }),
+    );
   });
 
-  it("connects a Mapepire system with the password from its standard input, on one job", async () => {
+  it("sizes a Mapepire session's pool from IBMI_SESSION_POOL_SIZE", () => {
+    expect(sessionPoolSize()).toBe(4);
+    process.env.IBMI_SESSION_POOL_SIZE = "8";
+    expect(sessionPoolSize()).toBe(8);
+    process.env.IBMI_SESSION_POOL_SIZE = "0";
+    expect(sessionPoolSize()).toBe(4);
+  });
+
+  it("connects a Mapepire system with the password from its standard input, on a pool of jobs", async () => {
     const realStdin = process.stdin;
     delete process.env.DB2i_PASS;
     const { sshKey: _key, sshTechnique: _technique, ...config } = system.config;
@@ -173,7 +186,8 @@ describe.runIf(unix)("ibmi session-host", () => {
 
     expect(pool.setPoolSize).toHaveBeenCalledWith({
       startingSize: 1,
-      maxSize: 1,
+      maxSize: 4,
+      growWhenBusy: 0,
     });
     expect(process.env.DB2i_PASS).toBe("typed-password");
     expect(process.env.DB2i_SSH_KEY).toBeUndefined();

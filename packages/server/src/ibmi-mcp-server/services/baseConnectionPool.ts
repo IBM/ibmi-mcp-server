@@ -69,6 +69,12 @@ const jobsOf = (pool: PoolLike): MapepireJob[] =>
   (pool as unknown as { jobs: MapepireJob[] }).jobs;
 
 /**
+ * Connections the pool has started to close. mapepire may still report them
+ * as ready or busy until the close completes.
+ */
+const closing = new WeakSet<MapepireJob>();
+
+/**
  * "ready", "busy", "connecting" or "ended" (JobStatus is a type-only import).
  *
  * mapepire-js 1.x does not end a job when its connection drops: the job stays
@@ -78,6 +84,7 @@ const jobsOf = (pool: PoolLike): MapepireJob[] =>
  * picked for a statement.
  */
 const statusOf = (job: MapepireJob): string => {
+  if (closing.has(job)) return "ended";
   const status = job.getStatus();
   if (
     (status === "ready" || status === "busy") &&
@@ -115,6 +122,12 @@ const forgetQuery = (query: MapepireQuery): void =>
  */
 const SIGN_ON_COOL_DOWN_MS = 60_000;
 
+/**
+ * How long a statement waits for a connection being opened for it (see
+ * growWhenBusy) before it queues on a busy one.
+ */
+const NEW_CONNECTION_WAIT_MS = 5_000;
+
 /** How long any other initialization failure (network, TLS) is remembered. */
 const INIT_COOL_DOWN_MS = 5_000;
 
@@ -140,6 +153,8 @@ interface PoolLease {
   /** Rejects when the request times out or its pool is closed under it */
   cancelled: Promise<never>;
   cancel: (reason: McpError) => void;
+  /** When the statement was started (Date.now()) */
+  startedAt: number;
 }
 
 /**
@@ -158,6 +173,13 @@ export interface PoolConnectionConfig {
   ignoreUnauthorized?: boolean;
   maxSize?: number;
   startingSize?: number;
+  /**
+   * When no connection is ready, the pool opens one more (up to `maxSize`)
+   * once the least busy connection runs more than this many statements, and
+   * meanwhile queues the statement on that connection. Default 2. With 0, a
+   * second statement at the same time adds a connection and waits for it.
+   */
+  growWhenBusy?: number;
   jdbcOptions?: JDBCOptions;
   /**
    * When set, the pool connects over SSH (`ssh-single` transport) instead of
@@ -177,8 +199,10 @@ export interface PoolInstanceState {
   healthStatus: PoolHealthStatus;
   config: PoolConnectionConfig;
   lastActivityAt: Date;
-  /** Cancels each request currently running on `pool` */
-  inFlight: Set<(reason: McpError) => void>;
+  /** When a call on `pool` last returned (Date.now()) */
+  lastAnswerAt?: number;
+  /** Cancels each request currently running on `pool`, by its connection */
+  inFlight: Map<(reason: McpError) => void, MapepireJob>;
   /** The initialization in progress, shared by the requests waiting for it */
   initializing?: Promise<void>;
   /** The pool was closed while it was connecting: release it once connected */
@@ -371,7 +395,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
         healthStatus: "unknown",
         config: poolConfig,
         lastActivityAt: new Date(),
-        inFlight: new Set(),
+        inFlight: new Map(),
       };
       this.pools.set(poolId, poolState);
     }
@@ -585,7 +609,12 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     const [leastBusy] = jobs
       .filter((job) => statusOf(job) === "busy")
       .sort((a, b) => a.getRunningCount() - b.getRunningCount());
-    if (leastBusy && leastBusy.getRunningCount() > 2 && pool.hasSpace()) {
+    const growWhenBusy = poolState.config.growWhenBusy ?? 2;
+    if (
+      leastBusy &&
+      leastBusy.getRunningCount() > growWhenBusy &&
+      pool.hasSpace()
+    ) {
       this.growPool(poolId, poolState, pool, context);
     }
     return leastBusy;
@@ -680,7 +709,27 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
       await this.initializePool(poolId, poolState.config, context);
 
       const pool = poolState.pool;
-      const job = pool && this.takeJob(poolId, poolState, pool, context);
+      let job = pool && this.takeJob(poolId, poolState, pool, context);
+      // With growWhenBusy 0 a statement waits for the connection that
+      // takeJob() started to open, instead of for the statements of others
+      const signOn =
+        poolState.config.growWhenBusy === 0 &&
+        job &&
+        statusOf(job) === "busy" &&
+        BaseConnectionPool.signOns.get(
+          BaseConnectionPool.signOnKey(poolState.config),
+        );
+      if (pool && signOn) {
+        // A sign-on that hangs leaves the statement queued after all
+        await Promise.race([
+          signOn,
+          new Promise((resolve) =>
+            setTimeout(resolve, NEW_CONNECTION_WAIT_MS).unref(),
+          ),
+        ]);
+        if (poolState.pool !== pool) continue;
+        job = this.takeJob(poolId, poolState, pool, context) ?? job;
+      }
       if (pool && job) {
         const query = job.query(sql, { parameters: params });
         let cancel!: (reason: McpError) => void;
@@ -690,9 +739,17 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
         cancelled.catch(() => {
           // observed through settle() only
         });
-        poolState.inFlight.add(cancel);
+        poolState.inFlight.set(cancel, job);
         poolState.lastActivityAt = new Date();
-        return { state: poolState, pool, job, query, cancelled, cancel };
+        return {
+          state: poolState,
+          pool,
+          job,
+          query,
+          cancelled,
+          cancel,
+          startedAt: Date.now(),
+        };
       }
 
       if (pool) {
@@ -772,10 +829,36 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
             lease.cancel(
               new McpError(
                 JsonRpcErrorCode.Timeout,
-                `Query timed out after ${timeoutMs}ms on pool '${this.describePool(poolId)}'. The connection may be stale. Pool will be re-initialized on the next request.`,
+                `Query timed out after ${timeoutMs}ms on pool '${this.describePool(poolId)}'. The connection may be stale: it is closed, and the next request uses another connection or reconnects.`,
                 { poolId: this.describePool(poolId), timeoutMs },
               ),
             );
+            // Another connection answered while this statement ran, so the
+            // network is up and the statement is only slow: the pool loses
+            // just this connection, and the statements on the others, which
+            // belong to other callers, carry on.
+            if (
+              !lease.pool.onQueryTimeout &&
+              lease.state.pool === lease.pool &&
+              (lease.state.lastAnswerAt ?? 0) > lease.startedAt &&
+              jobsOf(lease.pool).some(
+                (job) =>
+                  job !== lease.job &&
+                  ["ready", "busy"].includes(statusOf(job)),
+              )
+            ) {
+              logger.error(
+                { ...context, timeoutMs, poolId: this.describePool(poolId) },
+                `Query timed out on pool '${this.describePool(poolId)}'. Closing its connection.`,
+              );
+              this.endJob(
+                poolId,
+                lease.state,
+                lease.job,
+                "another statement on it timed out",
+              );
+              return;
+            }
             // The connection this request ran on may be stuck. An SSH lease
             // closes the session it shares with other pools.
             lease.pool.onQueryTimeout?.();
@@ -797,7 +880,9 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
         : undefined;
 
     try {
-      return await Promise.race([call, lease.cancelled]);
+      const result = await Promise.race([call, lease.cancelled]);
+      lease.state.lastAnswerAt = Date.now();
+      return result;
     } finally {
       clearTimeout(timer);
     }
@@ -829,7 +914,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
       } else {
         forgetQuery(lease.query);
       }
-      void lease.job.close();
+      if (!closing.has(lease.job)) void lease.job.close();
     } else {
       try {
         // Query.close() marks the query finished before it sends anything,
@@ -1232,6 +1317,44 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
   }
 
   /**
+   * Close one connection of a pool and reject the requests running on it.
+   * The pool picks among its other connections from then on (see takeJob).
+   */
+  private endJob(
+    poolId: TId,
+    poolState: PoolInstanceState,
+    job: MapepireJob,
+    reason: string,
+  ): void {
+    for (const [cancel, jobOfRequest] of poolState.inFlight) {
+      if (jobOfRequest !== job) continue;
+      cancel(
+        this.cancelledError(
+          poolId,
+          `a connection of pool '${this.describePool(poolId)}'`,
+          reason,
+        ),
+      );
+      poolState.inFlight.delete(cancel);
+    }
+    closing.add(job);
+    void job.close().catch(() => undefined);
+  }
+
+  /** The error of a request whose connection was closed under it. */
+  private cancelledError(
+    poolId: TId,
+    closed: string,
+    reason: string,
+  ): McpError {
+    return new McpError(
+      JsonRpcErrorCode.ServiceUnavailable,
+      `Request cancelled: ${closed} was closed while the statement was running (${reason}). The statement had already been sent to IBM i and may or may not have completed: check before running it again.`,
+      { poolId: this.describePool(poolId) },
+    );
+  }
+
+  /**
    * End a pool's connections and reset its state so the next request
    * re-initializes it.
    *
@@ -1256,12 +1379,12 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     poolState.isInitialized = false;
     poolState.healthStatus = healthStatus;
 
-    for (const cancel of poolState.inFlight) {
+    for (const cancel of poolState.inFlight.keys()) {
       cancel(
-        new McpError(
-          JsonRpcErrorCode.ServiceUnavailable,
-          `Request cancelled: connection pool '${this.describePool(poolId)}' was closed while the statement was running (${reason}). The statement had already been sent to IBM i and may or may not have completed: check before running it again.`,
-          { poolId: this.describePool(poolId) },
+        this.cancelledError(
+          poolId,
+          `connection pool '${this.describePool(poolId)}'`,
+          reason,
         ),
       );
     }
