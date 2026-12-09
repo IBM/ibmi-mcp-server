@@ -9,9 +9,13 @@
 import { createHash, createHmac, randomBytes } from "crypto";
 import {
   chmodSync,
+  existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "fs";
@@ -95,22 +99,40 @@ export function sessionTechnique(config: SystemConfig): "tcp" | "cli" {
 /**
  * A random secret of this OS user, in `~/.ibmi/run/secret` (mode 0600),
  * made on first use. Two commands that make it at once keep the first one.
+ *
+ * @throws if the secret is empty: the digest it keys would then be one that
+ *   anyone can test guessed passwords against.
  */
 function userSecret(): string {
-  const file = path.join(ensureRunDir(), "secret");
-  try {
-    return readFileSync(file, "utf8");
-  } catch {
+  const dir = ensureRunDir();
+  const file = path.join(dir, "secret");
+  if (!existsSync(file)) {
+    // Written in full under another name, then linked into place: a command
+    // that starts meanwhile never reads a secret that is still empty
+    const temp = path.join(
+      dir,
+      `secret.${process.pid}.${randomBytes(4).toString("hex")}`,
+    );
+    writeFileSync(temp, randomBytes(32).toString("hex"), {
+      mode: 0o600,
+      flag: "wx",
+    });
     try {
-      writeFileSync(file, randomBytes(32).toString("hex"), {
-        mode: 0o600,
-        flag: "wx",
-      });
+      linkSync(temp, file);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      // A file system without hard links: rename, where the last one wins
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        renameSync(temp, file);
+      }
+    } finally {
+      rmSync(temp, { force: true });
     }
-    return readFileSync(file, "utf8");
   }
+  const secret = readFileSync(file, "utf8");
+  if (!secret) {
+    throw new Error(`${file} is empty. Remove it, then run the command again.`);
+  }
+  return secret;
 }
 
 /**

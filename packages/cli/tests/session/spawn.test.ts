@@ -182,6 +182,18 @@ describe("sessionFiles", () => {
     expect(base).not.toContain("one");
   });
 
+  it("makes the secret in one step and refuses an empty one", () => {
+    sessionFiles(prod, "1.0.0", "one");
+    const run = path.join(home, ".ibmi", "run");
+    // No half-written file under another name is left behind
+    expect(readdirSync(run)).toEqual(["secret"]);
+    expect(statSync(path.join(run, "secret")).size).toBe(64);
+
+    // An empty secret would key the digest with nothing
+    writeFileSync(path.join(run, "secret"), "");
+    expect(() => sessionFiles(prod, "1.0.0", "one")).toThrow(/is empty/);
+  });
+
   it("keys the password digest with a secret of the user, kept private", () => {
     const base = sessionFiles(prod, "1.0.0", "one").socket;
     const secret = path.join(home, ".ibmi", "run", "secret");
