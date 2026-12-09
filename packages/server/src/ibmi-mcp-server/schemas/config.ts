@@ -115,21 +115,21 @@ export const SourceConfigSchema = z
       .boolean()
       .optional()
       .describe(
-        "Skip Mapepire TLS verification (default false). Prefer ca-file / server-cert-file, DB2i_CA_FILE / DB2i_SERVER_CERT_FILE, or a certificate Node.js trusts",
+        "Skip Mapepire TLS verification (default false). Prefer ca-file / server-cert-file, or a certificate Node.js trusts",
       ),
     "server-cert-file": z
       .string()
       .min(1, "server-cert-file cannot be empty")
       .optional()
       .describe(
-        "PEM file used as the Mapepire TLS trust anchor for this source (hostname still checked). Overrides DB2i_SERVER_CERT_FILE. Not together with ca-file or ignore-unauthorized: true",
+        "PEM file used as the Mapepire TLS trust anchor for this source (hostname still checked). Sources without this or ca-file use Node's trust store; DB2i_SERVER_CERT_FILE / DB2i_CA_FILE apply only to the singleton and HTTP-auth pools. Not together with ca-file or ignore-unauthorized: true",
       ),
     "ca-file": z
       .string()
       .min(1, "ca-file cannot be empty")
       .optional()
       .describe(
-        "PEM CA bundle for Mapepire TLS for this source (hostname checked). Overrides DB2i_CA_FILE. Not together with server-cert-file or ignore-unauthorized: true",
+        "PEM CA bundle for Mapepire TLS for this source (hostname checked). Sources without this or server-cert-file use Node's trust store; DB2i_SERVER_CERT_FILE / DB2i_CA_FILE apply only to the singleton and HTTP-auth pools. Not together with server-cert-file or ignore-unauthorized: true",
       ),
     // `.passthrough()` lets any JDBCOption flow through without enumerating
     // 60+ properties in Zod. Tradeoff: typos (e.g., `librarys`) pass

@@ -2,14 +2,20 @@
  * @fileoverview Resolve Mapepire TLS material for service-account / YAML pools.
  *
  * Verify mode uses Node's trust store, or an explicit PEM from
- * `DB2i_SERVER_CERT_FILE` / `DB2i_CA_FILE` (or per-source YAML equivalents).
- * It never fetches a certificate from the live peer (no TOFU).
+ * `DB2i_SERVER_CERT_FILE` / `DB2i_CA_FILE` (singleton / HTTP-auth pools) or
+ * per-source YAML `server-cert-file` / `ca-file`. It never fetches a
+ * certificate from the live peer (no TOFU).
  *
  * Pool semantics (Mapepire `DaemonServer.ca`): both env/YAML PEMs are passed
  * as Node `ca` with hostname verification still on. That is trust-anchor /
  * CA behavior, not the built-in sign-on's `DB2i_SERVER_CERT_FILE` pin (exact
  * certificate bytes, hostname not checked). Prefer a CA bundle or a cert
  * whose SAN/CN matches the host for pools.
+ *
+ * YAML sources and process env are separate pairs: when `paths` is passed,
+ * only those fields are read (no env fallback), because Node's `ca` option
+ * replaces the default trust store and a global env PEM would break other
+ * hosts. Env PEMs apply only via {@link mapepireCaPemFromEnv}.
  */
 
 import {
@@ -18,9 +24,9 @@ import {
 } from "@/mcp-server/transports/http/settingFile.js";
 
 export interface MapepirePoolTlsPaths {
-  /** Path from `DB2i_SERVER_CERT_FILE` or YAML `server-cert-file`. */
+  /** Path from YAML `server-cert-file`. */
   serverCertFile?: string;
-  /** Path from `DB2i_CA_FILE` or YAML `ca-file`. */
+  /** Path from YAML `ca-file`. */
   caFile?: string;
 }
 
@@ -35,11 +41,31 @@ export function mapepireIgnoreUnauthorizedFromEnv(
   return raw === "true" || raw === "1";
 }
 
+function readPemPair(
+  serverCertFile: string | undefined,
+  caFile: string | undefined,
+  labels: { server: string; ca: string },
+): string | undefined {
+  const server = serverCertFile?.trim() || undefined;
+  const ca = caFile?.trim() || undefined;
+  if (server) {
+    return readSettingFile(labels.server, expandSettingPath(server)).toString(
+      "utf8",
+    );
+  }
+  if (ca) {
+    return readSettingFile(labels.ca, expandSettingPath(ca)).toString("utf8");
+  }
+  return undefined;
+}
+
 /**
  * Load a PEM trust anchor for Mapepire pools (`DaemonServer.ca`).
  *
- * Preference: explicit `paths` (per-source YAML) → env files → `undefined`
- * (Node trust store). Returns `undefined` when `ignoreUnauthorized` is true.
+ * When `paths` is set (YAML sources), only those fields are used — no process
+ * env fallback. When `paths` is omitted, the env pair is used. Either way,
+ * `undefined` means Node's trust store. Returns `undefined` when
+ * `ignoreUnauthorized` is true.
  */
 export function mapepireCaPem(options: {
   ignoreUnauthorized?: boolean;
@@ -50,29 +76,18 @@ export function mapepireCaPem(options: {
     return undefined;
   }
 
-  const env = options.env ?? process.env;
-  // Per-source YAML paths win over process env so multi-host tool packs can
-  // pin different Mapepire trust material.
-  const serverCertFile =
-    options.paths?.serverCertFile?.trim() ||
-    env.DB2i_SERVER_CERT_FILE?.trim() ||
-    undefined;
-  const caFile =
-    options.paths?.caFile?.trim() || env.DB2i_CA_FILE?.trim() || undefined;
+  if (options.paths) {
+    return readPemPair(options.paths.serverCertFile, options.paths.caFile, {
+      server: "server-cert-file",
+      ca: "ca-file",
+    });
+  }
 
-  if (serverCertFile) {
-    const label = options.paths?.serverCertFile
-      ? "server-cert-file"
-      : "DB2i_SERVER_CERT_FILE";
-    return readSettingFile(label, expandSettingPath(serverCertFile)).toString(
-      "utf8",
-    );
-  }
-  if (caFile) {
-    const label = options.paths?.caFile ? "ca-file" : "DB2i_CA_FILE";
-    return readSettingFile(label, expandSettingPath(caFile)).toString("utf8");
-  }
-  return undefined;
+  const env = options.env ?? process.env;
+  return readPemPair(env.DB2i_SERVER_CERT_FILE, env.DB2i_CA_FILE, {
+    server: "DB2i_SERVER_CERT_FILE",
+    ca: "DB2i_CA_FILE",
+  });
 }
 
 /**
