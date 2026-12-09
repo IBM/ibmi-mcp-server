@@ -104,6 +104,12 @@ async function waitForListen(
 }
 
 /**
+ * Tells whether a session host process has exited. `kill` ends one that is
+ * still running.
+ */
+export type SessionHostHandle = (() => boolean) & { kill?: () => void };
+
+/**
  * Starts the session host of a system as a detached process. The password of
  * a Mapepire system goes to it on its standard input, never in its
  * environment or arguments, where other processes could read it.
@@ -114,7 +120,7 @@ export function spawnSessionHost(
   resolved: ResolvedSystem,
   files: SessionFiles,
   password?: string,
-): () => boolean {
+): SessionHostHandle & { kill: () => void } {
   const entry = fileURLToPath(new URL("../index.js", import.meta.url));
   // The config password may be an unexpanded ${VAR}; the host gets the
   // resolved one on stdin instead
@@ -147,13 +153,22 @@ export function spawnSessionHost(
   child.once?.("exit", () => {
     exited = true;
   });
+  // The OS refused the new process (EAGAIN, EACCES). Without a listener the
+  // error would end the command, which can connect in its own process
+  child.once?.("error", () => {
+    exited = true;
+  });
   if (password && child.stdin) {
     // A host that exits before reading reports why in its log
     child.stdin.on("error", () => {});
     child.stdin.end(password);
   }
   child.unref();
-  return () => exited;
+  return Object.assign(() => exited, {
+    kill: () => {
+      if (!exited) child.kill();
+    },
+  });
 }
 
 export interface OpenSessionOptions {
@@ -165,9 +180,11 @@ export interface OpenSessionOptions {
     resolved: ResolvedSystem,
     files: SessionFiles,
     password?: string,
-  ) => (() => boolean) | void;
+  ) => SessionHostHandle | void;
   /** The password of a Mapepire system. `undefined` for an SSH system. */
   password?: string;
+  /** How long to wait for a new session host to listen. Default: 15 s. */
+  listenTimeoutMs?: number;
 }
 
 /**
@@ -203,6 +220,7 @@ export async function connectSession(
   }
 
   let reached = false;
+  let spawnError: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const attempt = await connectOrCode(files.socket);
     let socket = "socket" in attempt ? attempt.socket : undefined;
@@ -220,10 +238,25 @@ export async function connectSession(
       if (process.stderr.isTTY) {
         process.stderr.write(`Opening a session to ${resolved.name}…\n`);
       }
-      const hostExited =
-        spawnHost(resolved, files, options.password) ?? (() => false);
-      socket = await waitForListen(files.socket, LISTEN_TIMEOUT_MS, hostExited);
-      if (!socket) break;
+      let host: SessionHostHandle;
+      try {
+        host = spawnHost(resolved, files, options.password) ?? (() => false);
+      } catch (error) {
+        // The OS refused the new process (EPERM in a sandbox)
+        spawnError = (error as Error).message;
+        break;
+      }
+      socket = await waitForListen(
+        files.socket,
+        options.listenTimeoutMs ?? LISTEN_TIMEOUT_MS,
+        host,
+      );
+      if (!socket) {
+        // A host that is only slow would still sign on, after this command
+        // has connected in its own process with the same credentials
+        host.kill?.();
+        break;
+      }
     }
     reached = true;
 
@@ -251,7 +284,7 @@ export async function connectSession(
     // The host closed before it answered: start a new one once
   }
 
-  const reason = lastLogLine(files.log);
+  const reason = spawnError ?? lastLogLine(files.log);
   const message = `Could not open a session for system "${resolved.name}"${reason ? `: ${reason}` : ""}. Log: ${files.log}`;
   if (!reached) throw new SessionUnavailableError(message);
   throw await toError({ code: -32000, message });

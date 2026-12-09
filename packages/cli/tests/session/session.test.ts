@@ -22,6 +22,7 @@ import {
   connectSession,
   currentSocket,
   listSessions,
+  SessionUnavailableError,
   stopSession,
   type SessionClient,
 } from "../../src/session/client.js";
@@ -307,6 +308,29 @@ describe.runIf(unix)("SSH sessions", () => {
 
     await open();
     expect(spawnHost).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports no session when the session host cannot be started", async () => {
+    const failing = vi.fn(() => {
+      throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+    });
+    const error = await connectSession(system, { spawnHost: failing }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(SessionUnavailableError);
+    expect((error as Error).message).toContain("spawn EPERM");
+  });
+
+  it("ends a session host that does not listen in time", async () => {
+    const kill = vi.fn();
+    const slow = vi.fn(() => Object.assign(() => false, { kill }));
+    const error = await connectSession(system, {
+      spawnHost: slow,
+      listenTimeoutMs: 120,
+    }).catch((e: unknown) => e);
+    // The command connects itself, so the late host must not sign on too
+    expect(error).toBeInstanceOf(SessionUnavailableError);
+    expect(kill).toHaveBeenCalledTimes(1);
   });
 
   it("puts the socket in /tmp/ibmi-<uid> when the home path is too long", () => {

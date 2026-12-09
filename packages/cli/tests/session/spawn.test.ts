@@ -3,17 +3,19 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "fs";
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 
-const { spawn, unref, stdin } = vi.hoisted(() => {
+const { spawn, unref, stdin, kill } = vi.hoisted(() => {
   const unref = vi.fn();
+  const kill = vi.fn();
   const stdin = { on: vi.fn(), end: vi.fn() };
   return {
     unref,
     stdin,
-    spawn: vi.fn(() => ({ unref, once: vi.fn(), stdin })),
+    kill,
+    spawn: vi.fn(() => ({ unref, once: vi.fn(), stdin, kill })),
   };
 });
 vi.mock("child_process", () => ({ spawn }));
@@ -96,6 +98,37 @@ describe("spawnSessionHost", () => {
     expect(options.env).not.toHaveProperty("PROD_PASS");
     delete process.env.DB2i_PASS;
     delete process.env.PROD_PASS;
+  });
+
+  it("reports a host that could not be started as exited", () => {
+    spawn.mockClear();
+    const host = spawnSessionHost(system, {
+      socket: "/run/dev.sock",
+      log: "/run/dev.log",
+    });
+    expect(host()).toBe(false);
+
+    // As when the OS refuses the new process (EAGAIN, EACCES)
+    const child = spawn.mock.results[0]!.value as {
+      once: ReturnType<typeof vi.fn>;
+    };
+    const onError = child.once.mock.calls.find(
+      ([event]) => event === "error",
+    )?.[1] as ((error: Error) => void) | undefined;
+    expect(onError).toBeTypeOf("function");
+    onError!(new Error("spawn EAGAIN"));
+    expect(host()).toBe(true);
+  });
+
+  it("ends the host it started, unless that one has exited", () => {
+    spawn.mockClear();
+    kill.mockClear();
+    const host = spawnSessionHost(system, {
+      socket: "/run/dev.sock",
+      log: "/run/dev.log",
+    });
+    host.kill();
+    expect(kill).toHaveBeenCalledTimes(1);
   });
 });
 
