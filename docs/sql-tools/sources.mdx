@@ -22,8 +22,8 @@ Sources define database connections that your SQL tools use to execute queries a
 | `ssh-key` | string | No | - | Path to an SSH private key. The source then connects over [SSH](#ssh-fields) and needs no password |
 | `ssh-host-key-sha256` | string | No | - | Expected SSH host key fingerprint of this host |
 | `ignore-unauthorized` | boolean | No | `false` | Accept any SSL certificate, including self-signed ones. Test systems only |
-| `server-cert-file` | string | No | - | PEM trust anchor for this source (hostname still checked). Overrides `DB2i_SERVER_CERT_FILE`. Not with `ca-file` or `ignore-unauthorized: true` |
-| `ca-file` | string | No | - | PEM CA bundle for this source (hostname checked). Overrides `DB2i_CA_FILE`. Not with `server-cert-file` or `ignore-unauthorized: true` |
+| `server-cert-file` | string | No | - | PEM trust anchor for this source (hostname still checked). Without this or `ca-file`, Node's trust store is used (`DB2i_*_FILE` env PEMs apply only to the singleton / HTTP-auth pools). Not with `ca-file` or `ignore-unauthorized: true` |
+| `ca-file` | string | No | - | PEM CA bundle for this source (hostname checked). Without this or `server-cert-file`, Node's trust store is used (`DB2i_*_FILE` env PEMs apply only to the singleton / HTTP-auth pools). Not with `server-cert-file` or `ignore-unauthorized: true` |
 | `jdbc-options` | object | No | `{}` | JDBC connection options passed to the mapepire driver (libraries, naming, date format, etc.) |
 
 ---
@@ -251,7 +251,7 @@ Setting `DB2i_SSH_KEY` in the environment gives every source without `ssh-key` t
         ignore-unauthorized: true
     ```
 
-    `ignore-unauthorized` must be a YAML boolean (`true` or `false`). It cannot come from `${VAR}`: an interpolated value is always a string, and the load fails. `ca-file` / `server-cert-file` override `DB2i_CA_FILE` / `DB2i_SERVER_CERT_FILE` for that source. On the pool path both PEMs are trust anchors with hostname verification still on (not the built-in sign-on pin).
+    `ignore-unauthorized` must be a YAML boolean (`true` or `false`). It cannot come from `${VAR}`: an interpolated value is always a string, and the load fails. `ca-file` / `server-cert-file` apply only to that source; sources without them use Node's trust store and do not inherit `DB2i_CA_FILE` / `DB2i_SERVER_CERT_FILE` (those env PEMs are for the singleton and HTTP-auth pools). On the pool path both PEMs are trust anchors with hostname verification still on (not the built-in sign-on pin).
 
     <Warning>
     **Production Security**: Only use `ignore-unauthorized: true` in development. Prefer a trusted certificate or an explicit `ca-file` / `server-cert-file` when verifying.

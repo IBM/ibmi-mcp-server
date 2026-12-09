@@ -89,7 +89,7 @@ describe("mapepireCaPem / mapepireCaPemFromEnv", () => {
     ).toContain("PIN");
   });
 
-  it("prefers per-source paths over env", () => {
+  it("uses per-source ca-file and ignores env", () => {
     dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
     const envCa = path.join(dir, "env-ca.pem");
     const sourceCa = path.join(dir, "source-ca.pem");
@@ -108,5 +108,42 @@ describe("mapepireCaPem / mapepireCaPemFromEnv", () => {
         env: { DB2i_CA_FILE: envCa },
       }),
     ).toContain("SOURCE");
+  });
+
+  it("uses source ca-file even when DB2i_SERVER_CERT_FILE is set", () => {
+    dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
+    const envCert = path.join(dir, "env-server.pem");
+    const sourceCa = path.join(dir, "source-ca.pem");
+    writeFileSync(
+      envCert,
+      "-----BEGIN CERTIFICATE-----\nENV_SERVER\n-----END CERTIFICATE-----\n",
+    );
+    writeFileSync(
+      sourceCa,
+      "-----BEGIN CERTIFICATE-----\nSOURCE_CA\n-----END CERTIFICATE-----\n",
+    );
+
+    expect(
+      mapepireCaPem({
+        paths: { caFile: sourceCa },
+        env: { DB2i_SERVER_CERT_FILE: envCert },
+      }),
+    ).toContain("SOURCE_CA");
+  });
+
+  it("does not inherit env PEM when source paths are both unset", () => {
+    dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
+    const envCa = path.join(dir, "env-ca.pem");
+    writeFileSync(
+      envCa,
+      "-----BEGIN CERTIFICATE-----\nENV\n-----END CERTIFICATE-----\n",
+    );
+
+    expect(
+      mapepireCaPem({
+        paths: {},
+        env: { DB2i_CA_FILE: envCa },
+      }),
+    ).toBeUndefined();
   });
 });

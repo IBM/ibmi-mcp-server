@@ -160,8 +160,10 @@ export class SourceManager extends BaseConnectionPool<string> {
         }
 
         const ignoreUnauthorized = sourceConfig["ignore-unauthorized"] ?? false;
-        // Per-source server-cert-file / ca-file override env; omitted YAML
-        // ignore-unauthorized does not inherit DB2i_IGNORE_UNAUTHORIZED.
+        // Per-source server-cert-file / ca-file only (no DB2i_*_FILE inherit):
+        // Node's ca replaces default roots, so a global env PEM would break
+        // other hosts. Omitted YAML ignore-unauthorized also does not inherit
+        // DB2i_IGNORE_UNAUTHORIZED.
         const ca =
           !ignoreUnauthorized && !sshCreds
             ? mapepireCaPem({
@@ -178,8 +180,8 @@ export class SourceManager extends BaseConnectionPool<string> {
             operationContext,
             `TLS certificate verification is disabled for source '${sourceName}'. ` +
               "ignore-unauthorized skips Mapepire certificate checks. " +
-              "Set ignore-unauthorized: false with ca-file / server-cert-file " +
-              "(or DB2i_CA_FILE / DB2i_SERVER_CERT_FILE), or use a certificate Node.js trusts.",
+              "Set ignore-unauthorized: false with ca-file / server-cert-file, " +
+              "or use a certificate Node.js trusts.",
           );
         }
 

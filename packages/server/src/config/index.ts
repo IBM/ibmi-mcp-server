@@ -433,10 +433,12 @@ const EnvSchema = z.object({
    * - Built-in IBM i sign-on: `DB2i_SERVER_CERT_FILE` is an exact certificate
    *   pin (hostname not checked); `DB2i_CA_FILE` is a CA bundle (hostname
    *   checked). With neither, Node's trust store is used.
-   * - Service-account / YAML / deprecated HTTP-auth pools: both files are
-   *   passed as Mapepire `ca` (trust anchor) with hostname verification still
-   *   on — not the OAuth pin semantics. YAML sources may set `server-cert-file`
-   *   / `ca-file` per source instead. With neither, Node's trust store is used.
+   * - Service-account / deprecated HTTP-auth pools: both files are passed as
+   *   Mapepire `ca` (trust anchor) with hostname verification still on — not
+   *   the OAuth pin semantics. YAML sources use their own `server-cert-file` /
+   *   `ca-file` only and do not inherit these env files (Node's `ca` replaces
+   *   default roots). With neither env nor per-source fields, Node's trust
+   *   store is used.
    * `DB2i_IGNORE_UNAUTHORIZED=true` turns verification off and cannot be
    * combined with either file. Pools never fetch a certificate from the peer.
    */
