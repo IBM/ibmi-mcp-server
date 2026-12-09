@@ -35,6 +35,7 @@ const ENV_KEYS = [
   "DB2i_USER",
   "DB2i_PASS",
   "DB2i_SSH_KEY",
+  "DB2i_AS_CURRENT",
 ] as const;
 
 const savedConfig = {
@@ -128,6 +129,16 @@ describe("assertHttpSecurityPosture", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("throws when the server runs SQL as its own IBM i user (DB2i_AS_CURRENT)", () => {
+    config.mcpTransportType = "http";
+    config.mcpAuthMode = "none";
+    config.mcpHttpHost = "0.0.0.0";
+    process.env.DB2i_AS_CURRENT = "true";
+
+    expect(config.db2i).toBeUndefined();
+    expect(() => assertHttpSecurityPosture(ctx())).toThrow(/Refusing to start/);
   });
 
   it("throws when credentials come only from a tools YAML (no DB2i_* env)", () => {

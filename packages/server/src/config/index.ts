@@ -949,6 +949,16 @@ export const config = {
   },
 
   /**
+   * Whether the built-in tools run on this IBM i as the current user, with no
+   * credentials. From `DB2i_AS_CURRENT`. A getter for the same reason as
+   * `db2i`: the CLI sets the variable after this module has been imported.
+   */
+  get db2iAsCurrent(): boolean {
+    const raw = process.env.DB2i_AS_CURRENT;
+    return raw === "true" || raw === "1";
+  },
+
+  /**
    * SSH settings for the built-in tools: `DB2i_HOST` and `DB2i_USER` with the
    * key from `DB2i_SSH_KEY`. `undefined` unless all three are set, in which
    * case the built-in tools use the Mapepire daemon (`config.db2i`).

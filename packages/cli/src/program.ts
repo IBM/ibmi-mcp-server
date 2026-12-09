@@ -24,6 +24,7 @@ import {
 } from "./commands/tools-list.js";
 import { registerCompletionCommand } from "./commands/completion.js";
 import { registerSessionHostCommand } from "./commands/session-host.js";
+import { setCurrentUserMode } from "./config/resolver.js";
 import { getVersion } from "./version.js";
 
 /**
@@ -41,6 +42,10 @@ export function createProgram(): Command {
     .option(
       "--system <name>",
       "Target system name (overrides IBMI_SYSTEM and config default)",
+    )
+    .option(
+      "--as-current",
+      "Run on the local IBM i as the current user, with no system config or password (IBM i only)",
     )
     .addOption(
       new Option("--format <type>", "Output format").choices([
@@ -63,6 +68,10 @@ export function createProgram(): Command {
       "Connect for this command only; do not use or open a session",
     )
     .option("--output <path>", "Write output to file instead of stdout");
+
+  program.hook("preAction", (_thisCommand, actionCommand) => {
+    setCurrentUserMode(actionCommand.optsWithGlobals()["asCurrent"] === true);
+  });
 
   // Register command groups
   registerConfigCommand(program);

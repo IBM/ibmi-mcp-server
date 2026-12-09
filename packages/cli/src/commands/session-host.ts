@@ -71,14 +71,16 @@ async function runSessionHost(): Promise<void> {
     }
   };
 
+  const local = resolved.source === "current-user";
   const ssh = Boolean(resolved.config.sshKey);
-  const password = ssh ? undefined : await readStdin();
+  const password = ssh || local ? undefined : await readStdin();
 
   // Set before the server code reads its configuration
   applySystemEnv(resolved, password || undefined);
   const { IBMiConnectionPool } = await import("@ibm/ibmi-mcp-server/services");
   // One job to start with, and one more as soon as two commands run at once
-  const poolSize = ssh ? 1 : sessionPoolSize();
+  // An SSH or local session runs one mapepire-server, which has one job
+  const poolSize = ssh || local ? 1 : sessionPoolSize();
   IBMiConnectionPool.setPoolSize({
     startingSize: 1,
     maxSize: poolSize,
@@ -93,7 +95,7 @@ async function runSessionHost(): Promise<void> {
         system: resolved.name,
         host: resolved.config.host,
         user: resolved.config.user,
-        transport: ssh ? "ssh" : "mapepire",
+        transport: local ? "local" : ssh ? "ssh" : "mapepire",
         ...(ssh ? { technique: sessionTechnique(resolved.config) } : {}),
         version: getVersion(),
       },

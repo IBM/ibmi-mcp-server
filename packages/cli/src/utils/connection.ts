@@ -3,8 +3,9 @@
  * Maps resolved system config into DB2i_* environment variables that
  * IBMiConnectionPool reads via the global config singleton.
  *
- * A system with an SSH key connects over SSH with key authentication only;
- * any other system connects to the Mapepire daemon with its password. By
+ * The system of --as-current runs on the local IBM i as the current user,
+ * with no credentials. A system with an SSH key connects over SSH with key
+ * authentication only; any other system connects to the Mapepire daemon with its password. By
  * default the commands on a system share a session that stays open between
  * commands (see session/), so only the first command pays the connect.
  *
@@ -48,6 +49,16 @@ export function applySystemEnv(
   password: string | undefined,
 ): void {
   const config = resolved.config;
+  if (resolved.source === "current-user") {
+    // Local IBM i as the current user: no host, user or credential. Any
+    // DB2i_* credentials in the shell are removed so they are not used.
+    process.env.DB2i_AS_CURRENT = "true";
+    for (const name of ["DB2i_HOST", "DB2i_USER", "DB2i_PASS", "DB2i_SSH_KEY"])
+      delete process.env[name];
+    return;
+  }
+  // A system connected earlier in this process may have set it
+  delete process.env.DB2i_AS_CURRENT;
   process.env.DB2i_HOST = config.host;
   process.env.DB2i_PORT = config.port.toString();
   process.env.DB2i_USER = config.user;
@@ -92,14 +103,15 @@ export async function connectSystem(
     }
   }
 
-  const password = sshKey
-    ? undefined
-    : await resolvePassword(
-        resolved.name,
-        resolved.config.password,
-        resolved.config.user,
-        resolved.config.host,
-      );
+  const password =
+    sshKey || resolved.source === "current-user"
+      ? undefined
+      : await resolvePassword(
+          resolved.name,
+          resolved.config.password,
+          resolved.config.user,
+          resolved.config.host,
+        );
   applySystemEnv(resolved, password);
 
   if (usesSession(resolved, options)) {

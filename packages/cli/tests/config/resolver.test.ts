@@ -1,5 +1,9 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { resolveSystem, resolveSystems } from "../../src/config/resolver.js";
+import {
+  resolveSystem,
+  resolveSystems,
+  setCurrentUserMode,
+} from "../../src/config/resolver.js";
 import type { CliConfig } from "../../src/config/types.js";
 
 const originalEnv = { ...process.env };
@@ -217,5 +221,56 @@ describe("resolveSystems", () => {
     expect(result[0]?.name).toBe("prod");
     expect(result[0]?.source).toBe("flag");
     expect(result[0]?.config.host).toBe("prod400.com");
+  });
+});
+
+describe("current-user mode (--as-current)", () => {
+  const originalPlatform = process.platform;
+  const setPlatform = (platform: string) =>
+    Object.defineProperty(process, "platform", { value: platform });
+
+  afterEach(() => {
+    setCurrentUserMode(false);
+    setPlatform(originalPlatform);
+    process.env = { ...originalEnv };
+  });
+
+  it("resolves the local IBM i and ignores config and environment", () => {
+    setPlatform("os400");
+    setCurrentUserMode(true);
+    process.env["IBMI_SYSTEM"] = "prod";
+
+    const result = resolveSystem(undefined, testConfig);
+
+    expect(result.source).toBe("current-user");
+    expect(result.name).toBe("*CURRENT");
+    expect(result.config.host).toBe("localhost");
+    expect(result.config.password).toBeUndefined();
+    expect(result.config.readOnly).toBe(false);
+    expect(result.config.maxRows).toBe(5000);
+  });
+
+  it("rejects --system, including a multi-system list", () => {
+    setPlatform("os400");
+    setCurrentUserMode(true);
+    expect(() => resolveSystem("dev", testConfig)).toThrow(
+      /cannot be combined with --system/,
+    );
+    expect(() => resolveSystems("dev,prod", testConfig)).toThrow(
+      /cannot be combined with --system/,
+    );
+  });
+
+  it("fails with a clear message when not running on IBM i", () => {
+    setPlatform("darwin");
+    setCurrentUserMode(true);
+    expect(() => resolveSystem(undefined, testConfig)).toThrow(
+      /only works when the CLI runs on IBM i/,
+    );
+  });
+
+  it("does nothing when the mode is off", () => {
+    setPlatform("os400");
+    expect(resolveSystem(undefined, testConfig).name).toBe("dev");
   });
 });

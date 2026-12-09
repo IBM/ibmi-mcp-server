@@ -34,6 +34,7 @@ import {
   sshSessionKey,
   type SSHCredentials,
 } from "./sshSession.js";
+import { createLocalSession } from "./localSession.js";
 
 type MapepirePool = InstanceType<typeof Pool>;
 type MapepireJob = ReturnType<MapepirePool["getJob"]>;
@@ -199,6 +200,12 @@ export interface PoolConnectionConfig {
    * `password`, `port` and `ignoreUnauthorized` are not used.
    */
   ssh?: SSHCredentials;
+  /**
+   * When true, the pool runs on this IBM i as the current user
+   * (`local-single` transport), on one SQL job. `host`, `user`, `password`,
+   * `port` and `ignoreUnauthorized` are not used.
+   */
+  local?: boolean;
 }
 
 /**
@@ -316,16 +323,19 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     return createHash("sha256")
       .update(
         JSON.stringify(
-          poolConfig.ssh
-            ? // An SSH connection attempt: another system, user or key is
-              // another attempt, and none is a Mapepire sign-on.
-              ["ssh", sshSessionKey(poolConfig.ssh)]
-            : [
-                poolConfig.host.toLowerCase(),
-                poolConfig.port ?? DEFAULT_MAPEPIRE_PORT,
-                poolConfig.user.toUpperCase(),
-                poolConfig.password,
-              ],
+          poolConfig.local
+            ? // No sign-on: the job runs as this process's own user
+              ["local"]
+            : poolConfig.ssh
+              ? // An SSH connection attempt: another system, user or key is
+                // another attempt, and none is a Mapepire sign-on.
+                ["ssh", sshSessionKey(poolConfig.ssh)]
+              : [
+                  poolConfig.host.toLowerCase(),
+                  poolConfig.port ?? DEFAULT_MAPEPIRE_PORT,
+                  poolConfig.user.toUpperCase(),
+                  poolConfig.password,
+                ],
         ),
       )
       .digest("hex");
@@ -480,7 +490,11 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
       logger.info(
         {
           ...context,
-          transport: ssh ? "ssh" : "websocket",
+          transport: poolState.config.local
+            ? "local"
+            : ssh
+              ? "ssh"
+              : "websocket",
           host: poolState.config.host,
           port: ssh
             ? ssh.port
@@ -512,7 +526,12 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
           ? poolState.config.jdbcOptions
           : undefined;
 
-      if (ssh) {
+      if (poolState.config.local) {
+        // Local: one SQL job that runs as the current IBM i user. No daemon,
+        // no credentials and nothing to size.
+        pool = createLocalSession(jdbcOptions);
+        await pool.init();
+      } else if (ssh) {
         // SSH: a lease on the one SQL job shared by every pool with the same
         // target and key. No daemon, no certificate and nothing to size.
         pool = acquireSSHSession(ssh, jdbcOptions);

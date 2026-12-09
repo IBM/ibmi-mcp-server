@@ -456,7 +456,8 @@ export function registerSystemCommand(program: Command): void {
             TRANSPORT: open.info.technique
               ? `${open.info.transport ?? "ssh"} · ${open.info.technique}`
               : open.info.transport,
-            SESSION: `open · earlier settings · idle ${minutes(open.info.idleSeconds)} of ${minutes(open.info.idleTimeoutSeconds)}`,
+            // The --as-current session belongs to no configured system
+            SESSION: `open · ${open.info.transport === "local" ? "" : "earlier settings · "}idle ${minutes(open.info.idleSeconds)} of ${minutes(open.info.idleTimeoutSeconds)}`,
             PID: open.info.pid,
           });
         }

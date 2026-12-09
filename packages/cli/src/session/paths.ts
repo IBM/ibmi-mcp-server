@@ -179,6 +179,8 @@ function settingsDigest(
         process.env.IBMI_PAGINATION_DEFAULT_PAGE_SIZE ?? null,
         process.env.MCP_POOL_QUERY_TIMEOUT_MS ?? null,
         process.env.IBMI_SESSION_POOL_SIZE ?? null,
+        // --as-current: the local IBM i as the current user, not a host
+        resolved.source === "current-user",
       ]),
     )
     .digest("hex")

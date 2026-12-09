@@ -95,4 +95,33 @@ describe("connectSystem", () => {
     // Cleanup should not throw even without a real pool
     await expect(cleanup()).resolves.toBeUndefined();
   });
+
+  it("should run as the current user with no credentials for --as-current", async () => {
+    process.env.DB2i_HOST = "stale.example.com";
+    process.env.DB2i_USER = "STALE";
+    process.env.DB2i_PASS = "stale";
+    process.env.DB2i_SSH_KEY = "/stale/key";
+    const current: ResolvedSystem = {
+      name: "*CURRENT",
+      // No password: connectSystem must not try to resolve or prompt for one.
+      config: { ...testSystem.config, host: "localhost", password: undefined },
+      source: "current-user",
+    };
+
+    const cleanup = await connectSystem(current);
+
+    expect(process.env.DB2i_AS_CURRENT).toBe("true");
+    expect(process.env.DB2i_HOST).toBeUndefined();
+    expect(process.env.DB2i_USER).toBeUndefined();
+    expect(process.env.DB2i_PASS).toBeUndefined();
+    expect(process.env.DB2i_SSH_KEY).toBeUndefined();
+    await expect(cleanup()).resolves.toBeUndefined();
+  });
+
+  it("should clear the current-user marker for any other system", async () => {
+    process.env.DB2i_AS_CURRENT = "true";
+    const cleanup = await connectSystem(testSystem);
+    expect(process.env.DB2i_AS_CURRENT).toBeUndefined();
+    await cleanup();
+  });
 });
