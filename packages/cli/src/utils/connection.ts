@@ -17,7 +17,7 @@
 import { accessSync, constants } from "fs";
 import { resolvePassword } from "../config/credentials.js";
 import type { ResolvedSystem } from "../config/types.js";
-import { expandHome } from "../session/paths.js";
+import { expandHome, queryTimeoutMs } from "../session/paths.js";
 
 export interface ConnectOptions {
   /** Connect in this process for this command only; use no session. */
@@ -40,8 +40,10 @@ function setOrDelete(name: string, value: string | undefined): void {
 }
 
 /**
- * Sets the DB2i_* variables the server code reads for this system. A system
- * with an SSH key gets no password: none is ever sent over SSH.
+ * Sets the DB2i_* variables the server code reads for this system, and the
+ * pool's query timeout from the system's `timeout` unless the shell sets
+ * `MCP_POOL_QUERY_TIMEOUT_MS`. A system with an SSH key gets no password:
+ * none is ever sent over SSH.
  */
 export function applySystemEnv(
   resolved: ResolvedSystem,
@@ -60,6 +62,8 @@ export function applySystemEnv(
     config.sshHostKeySha256 ?? SHELL_SSH.hostKeySha256,
   );
   setOrDelete("DB2i_SSH_TECHNIQUE", config.sshTechnique ?? SHELL_SSH.technique);
+  // The pool reads it at each statement; the session host inherits it
+  process.env.MCP_POOL_QUERY_TIMEOUT_MS = queryTimeoutMs(config);
 }
 
 /** Whether commands on this system share a session. */

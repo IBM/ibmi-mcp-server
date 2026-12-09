@@ -64,7 +64,7 @@ systems:
 | `defaultSchema` | string | — | Default schema for unqualified table names |
 | `readOnly` | boolean | `false` | Restrict to SELECT statements |
 | `confirm` | boolean | `false` | Prompt for confirmation before `ibmi sql` and `ibmi tool` execute. `ibmi sql --yes` skips the prompt. Without a terminal, a single-system command runs without asking; a multi-system `ibmi sql` requires `--yes` |
-| `timeout` | number | `60` | Query timeout in seconds |
+| `timeout` | number | `60` | Query timeout in seconds. The CLI stops a statement that runs longer. `MCP_POOL_QUERY_TIMEOUT_MS` (milliseconds) set in the environment overrides it for every system |
 | `maxRows` | number | `5000` | Default row limit for queries |
 | `ignoreUnauthorized` | boolean | `true` | Accept any TLS certificate without verifying it. Set to `false` (or add the system with `--verify-tls`) to verify |
 | `tools` | string[] | — | Default YAML tool path(s) for this system |
@@ -185,7 +185,7 @@ Opening a connection to an IBM i takes time: about a second for the Mapepire dae
 - The first command on the system opens the session. It starts a small background process, the session host, that holds the connection and its SQL jobs.
 - Later commands send their SQL to the session host. On a Mapepire system a command that took about 1.2 s then takes about 0.4 s, most of which is starting Node.js.
 - A session closes after 5 minutes with no command (`IBMI_SESSION_IDLE_SECONDS` changes this), or with `ibmi system disconnect`. When its connection to the IBM i is lost, a Mapepire session reconnects for the next command, and an SSH session closes.
-- Changed connection settings (host, port, user, password, TLS verification, SSH key, `DB2i_JDBC_OPTIONS`, the `IBMI_PAGINATION_*` limits, `IBMI_SESSION_POOL_SIZE`), or a new CLI version, open a new session. The old one closes when it is idle.
+- Changed connection settings (host, port, user, password, TLS verification, SSH key, `timeout`, `DB2i_JDBC_OPTIONS`, the `IBMI_PAGINATION_*` limits, `IBMI_SESSION_POOL_SIZE`), or a new CLI version, open a new session. The old one closes when it is idle.
 
 ### Commands that run at the same time
 
@@ -193,7 +193,7 @@ A session on a Mapepire system holds a pool of SQL jobs, so that commands starte
 
 When a statement times out, the session closes the job it ran on, which ends the statement on the IBM i, and the commands on the other jobs carry on. When no other job answered while that statement ran, the connection itself may be lost, so the session closes all its jobs, and the next command opens new ones.
 
-A command you stop with Ctrl+C while its statement runs leaves that statement running on its job until it ends or times out (after 30 seconds; `MCP_POOL_QUERY_TIMEOUT_MS` changes this). The other jobs stay free for other commands.
+A command you stop with Ctrl+C while its statement runs leaves that statement running on its job until it ends or runs longer than the system's `timeout` (60 seconds by default; `MCP_POOL_QUERY_TIMEOUT_MS` in the environment overrides it). The other jobs stay free for other commands.
 
 An SSH session has a single SQL job, because the SSH connection runs one `mapepire-server` with one database connection. Commands on an SSH system run one at a time: a command started while another one's statement runs waits for it. A statement that times out, or a command stopped with Ctrl+C while its statement runs, closes the SSH session, which ends the statement, and the next command opens a new session. Set `IBMI_SESSION_POOL_SIZE=1` to make a Mapepire session behave the same way.
 
