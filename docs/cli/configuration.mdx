@@ -178,6 +178,26 @@ systems:
 
 ---
 
+## Running on IBM i as the Current User
+
+When the CLI itself runs on IBM i (for example in an SSH or QSH session), the `--as-current` flag connects to that system as the user profile you are signed on with. It needs no config file, host, user or password, and no Mapepire daemon, because the CLI starts `mapepire-server` as a child process of your own job.
+
+```bash
+ibmi --as-current sql "SELECT CURRENT USER FROM SYSIBM.SYSDUMMY1"
+ibmi --as-current schemas
+ibmi --as-current --tools ./tools.yaml tool active_jobs
+```
+
+`--as-current` skips the [system resolution order](#system-resolution-order), so it cannot be combined with `--system`, and it fails with an error on any platform other than IBM i. Output and `ibmi system status` show the system as `*CURRENT`.
+
+The first `--as-current` command opens a [session](#sessions) like any other system, so later commands skip the JVM start. That session has one SQL job, as an SSH session does, so commands that run at the same time take turns on it. Close it with `ibmi system disconnect '*CURRENT'`, or pass `--fresh` to run a command on a job of its own.
+
+<Note>
+`--as-current` requires the `mapepire-server` package (`yum install mapepire-server`) and Java 8 in their default locations. The daemon does not need to be started.
+</Note>
+
+---
+
 ## Sessions
 
 Opening a connection to an IBM i takes time: about a second for the Mapepire daemon (a WebSocket, TLS and a database sign-on), and a few seconds over SSH (SSH, a Java start and the database connection). So that only the first command pays for it, the CLI keeps a **session** open for each system, whichever way it connects:

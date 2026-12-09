@@ -43,6 +43,7 @@ These apply to every command:
 | Flag | Description |
 |------|-------------|
 | `--system <name>` | Target a specific configured system |
+| `--as-current` | Run on the local IBM i as the current user, with no system config or password (see [Running on IBM i](#running-on-ibm-i-as-the-current-user)) |
 | `--format <type>` | `table`, `json`, `csv`, or `markdown` |
 | `--raw` | Shorthand for `--format json` |
 | `--stream` | NDJSON output (one JSON object per line); implies JSON unless `--format` is given |
@@ -288,6 +289,20 @@ ibmi system add dev --host dev.example.com --user MYUSER \
 ```
 
 Optional: `--ssh-technique cli` (default `tcp`). In the config file these are `sshKey`, `sshHostKeySha256` and `sshTechnique`.
+
+### Running on IBM i as the Current User
+
+When the CLI itself runs on IBM i (for example in an SSH or QSH session), `--as-current` connects to that system as the user profile you are signed on with. It needs no config file, host, user or password, and no Mapepire daemon, because the CLI starts `mapepire-server` as a child process of your own job.
+
+```bash
+ibmi --as-current sql "SELECT CURRENT USER FROM SYSIBM.SYSDUMMY1"
+ibmi --as-current schemas
+ibmi --as-current --tools ./tools.yaml tool active_jobs
+```
+
+`--as-current` skips the resolution order above, so it cannot be combined with `--system`, and it fails with an error on any platform other than IBM i. It requires the `mapepire-server` package (`yum install mapepire-server`) and Java 8 in their default locations. Output and `ibmi system status` show the system as `*CURRENT`.
+
+The first `--as-current` command opens a [session](#sessions) like any other system, so later commands skip the JVM start. That session has one SQL job, as an SSH session does. Close it with `ibmi system disconnect '*CURRENT'`, or pass `--fresh` to run a command on a job of its own.
 
 ### Sessions
 
