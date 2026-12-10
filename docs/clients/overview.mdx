@@ -1,6 +1,6 @@
 ---
 title: "Client Integration Overview"
-description: "Connect the IBM i MCP Server to IBM Bob, Claude Desktop, VSCode, Cursor, and 10+ other MCP-compatible clients"
+description: "Connect the IBM i MCP Server to IBM Bob, Claude Desktop, VSCode, and 10+ other MCP-compatible clients"
 ---
 
 # Client Integration Overview
@@ -9,9 +9,13 @@ The IBM i MCP Server can be integrated into any MCP-compatible client using eith
 
 <Note>
 **Prerequisites**: Before integrating with clients, ensure you have:
-- IBM i MCP Server installed and built (`npm install && npm run build`)
+- Node.js 22.17 or later, if the client runs the server locally
 - Mapepire running on your IBM i system (see [Setup Mapepire](/setup-mapepire))
 - Your IBM i connection details (host, user, password, port)
+</Note>
+
+<Note>
+These pages describe version 0.7.0. Until it is released as stable, use `@ibm/ibmi-mcp-server@next` in place of `@latest`.
 </Note>
 
 ## Supported MCP Clients
@@ -30,9 +34,6 @@ Start with [IBM Bob](/clients/bob) to use the server day to day. The other MCP c
   </Card>
   <Card title="VSCode" icon="code" href="/clients/vscode">
     GitHub Copilot Chat integration
-  </Card>
-  <Card title="Cursor" icon="cursor" href="/clients/cursor">
-    AI-first code editor
   </Card>
   <Card title="Gemini CLI" icon="sparkles" href="/clients/gemini-cli">
     Google AI command-line integration
@@ -57,13 +58,13 @@ The IBM i MCP Server supports two transport protocols:
     - Each client spawns its own server process
 
     **Best for**:
-    - Desktop applications (Claude Desktop, Cursor)
+    - Desktop applications (Claude Desktop)
     - CLI tools (Claude Code)
     - Development and testing
     - Single-user scenarios
 
     **Requirements**:
-    - Server must be installed locally
+    - Node.js installed locally
     - Absolute path to tools directory
     - Environment variables in client config
   </Tab>
@@ -93,17 +94,16 @@ The IBM i MCP Server supports two transport protocols:
 
 ## Client Comparison
 
-| Client | Platform | Stdio | HTTP | Authentication | Notes |
-|--------|----------|:-----:|:----:|:--------------:|-------|
-| **IBM Bob** | IDE | ✅ | ✅ | Bearer token | IBM's AI assistant (6,000+ users) |
-| **Claude Desktop** | macOS, Windows | ✅ | ❌ | N/A | Official desktop app (stdio only) |
-| **Claude Code** | CLI | ✅ | ✅ | OAuth or bearer token | CLI server management |
-| **VSCode** | Editor | ✅ | ✅ | Bearer token | Via Copilot Chat |
-| **Cursor** | Editor | ✅ | ✅ | Bearer token | AI-first code editor |
-| **Gemini CLI** | CLI | ✅ | ✅ | Bearer token | Google AI integration |
-| **Cline** | VSCode Ext | ✅ | ✅ | Bearer token | streamableHttp support |
+| Client | Local | Remote | Remote sign-in |
+|--------|:-----:|:------:|----------------|
+| **IBM Bob** | ✅ | ✅ | OAuth or token |
+| **Claude Desktop** | ✅ | ✅ | OAuth, for servers Anthropic's cloud can reach |
+| **Claude Code** | ✅ | ✅ | OAuth or token |
+| **VS Code** | ✅ | ✅ | OAuth or token |
+| **Gemini CLI** | ✅ | ✅ | OAuth or token |
+| **Cline** | ✅ | ✅ | OAuth or token |
 
-"Bearer token" means the client can send a fixed `Authorization` header. Whether a client also runs the OAuth sign-in flow on its own depends on the client and its version; see [OAuth Remote Setup](#oauth-remote-setup).
+"Token" means a fixed `Authorization` header. The built-in IBM i sign-on accepts only OAuth; see [OAuth Remote Setup](#oauth-remote-setup).
 
 ## Setup Prerequisites
 
@@ -131,7 +131,7 @@ The IBM i MCP Server supports two transport protocols:
     **Benefits:**
     - ✅ Always up-to-date with latest stable release
     - ✅ No build step required
-    - ✅ Works across all clients (Claude Desktop, VSCode, Cursor)
+    - ✅ Works across all clients (Claude Desktop, VSCode)
     - ✅ Automatic dependency management
   </Tab>
 
@@ -162,6 +162,10 @@ The IBM i MCP Server supports two transport protocols:
   </Tab>
 </Tabs>
 
+### TLS Certificate
+
+The server verifies the TLS certificate of the Mapepire server on your IBM i. If that certificate is self-signed or issued by your own certificate authority, name the PEM file to verify it against: use `ca-file` in the [sources](/sql-tools/sources) of your YAML tool files, and `DB2i_CA_FILE` in the client's `env` block for the connection made from the `DB2i_*` variables. See [Connection Settings](/configuration#connection-settings).
+
 ### OAuth Remote Setup
 
 OAuth is the recommended way to connect to a remote server. The server administrator configures it once; see [OAuth Authentication](/server-config/oauth). Depending on that configuration you sign in with your IBM i user profile at a page the MCP server serves (built-in IBM i sign-on), or with your organization's identity provider (external authorization server).
@@ -174,7 +178,7 @@ OAuth is the recommended way to connect to a remote server. The server administr
 
 Check your client's documentation for whether your version supports OAuth for remote MCP servers. With an external authorization server, also check which client registration methods it needs from the identity provider.
 
-**With the built-in IBM i sign-on**, the page shows which application asked and where the result will be sent; continue only if you started the sign-in from that application yourself. The server closes your IBM i connection after an idle period; a client that then refreshes its token gets the connection reopened without your password being asked for again. You sign on again after 12 hours by default, and after the server restarts. This flow has been tested with the MCP TypeScript SDK client only; whether a particular client completes it, and whether it refreshes or sends you back to the sign-in page after an idle period, is not known.
+**With the built-in IBM i sign-on**, the page shows which application asked and where the result will be sent; continue only if you started the sign-in from that application yourself. The server closes your IBM i connection after an idle period; a client that then refreshes its token gets the connection reopened without your password being asked for again. The server sends the sign-on result only to a loopback address or to a redirect URI listed in its `OAUTH_REDIRECT_URIS` setting, so a client that uses another redirect URI is refused until the administrator adds it. You sign on again after 12 hours by default, and after the server restarts. This flow has been tested with the MCP TypeScript SDK client only; whether a particular client completes it, and whether it refreshes or sends you back to the sign-in page after an idle period, is not known.
 
 **Clients without OAuth support** can connect with a fixed header only when the server uses an external authorization server. Obtain an access token for the server from your identity provider and configure it as `Authorization: Bearer <token>`. The token expires and must then be replaced by hand. The built-in IBM i sign-on has no such fallback.
 
@@ -263,27 +267,13 @@ See [IBM i Authentication](/server-config/ibmi-auth).
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
         "DB2i_PASS": "your-password",
         "DB2i_PORT": "8076",
         "MCP_TRANSPORT_TYPE": "stdio"
-      }
-    }
-  }
-}
-```
-
-```json Claude Desktop (Remote)
-{
-  "mcpServers": {
-    "ibmi-mcp": {
-      "url": "http://localhost:3010/mcp",
-      "type": "http",
-      "headers": {
-        "Authorization": "Bearer YOUR_ACCESS_TOKEN_HERE"
       }
     }
   }

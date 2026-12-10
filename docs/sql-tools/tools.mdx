@@ -40,6 +40,19 @@ All SQL tools must include these fields:
 
 ---
 
+A tool also accepts these optional fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `enabled` | boolean | `false` leaves the tool unregistered (default: `true`) |
+| `parameters` | array | [Parameters](#parameters) of the statement |
+| `security` | object | [Security settings](#security-configuration) |
+| `annotations` | object | Hints for MCP clients, such as `title` and `readOnlyHint` |
+| `domain`, `category` | string | Labels for grouping the tool |
+| `metadata` | object | [Descriptive metadata](#metadata) |
+| `responseFormat`, `tableFormat`, `maxDisplayRows` | - | How the result is presented. See [Output Formats](/sql-tools/output-formats) |
+| `rowsToFetch`, `fetchAllRows` | - | How many rows are fetched. See [Fetch-Row Controls](#fetch-row-controls) |
+
 A tool accepts only the fields documented on this page. An unknown or misspelled key fails the load (for example `tools.my_tool: Unrecognized key: "statment"`), and so does a missing or blank `statement`. `annotations` and `metadata` may carry extra keys.
 
 A YAML tool must not have the name of a built-in tool that is enabled: `describe_sql_object` always, `execute_sql` with `--execute-sql`, and `list_schemas`, `list_tables_in_schema`, `get_table_columns`, `get_related_objects`, `validate_query` with `--builtin-tools`. The server refuses to start: `YAML tool '<name>' has the same name as the built-in tool '<name>'. Rename the YAML tool or leave the built-in tool off.`
@@ -126,10 +139,10 @@ A YAML tool must not have the name of a built-in tool that is enabled: `describe
 
     ```yaml
     statement: |
-      SELECT job_name, user_name, cpu_used, elapsed_time
-      FROM qsys2.active_job_info
-      WHERE job_status = 'ACTIVE'
-      ORDER BY cpu_used DESC
+      SELECT job_name, authorization_name, job_status, cpu_time
+      FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X
+      WHERE job_status = 'RUN'
+      ORDER BY cpu_time DESC
       FETCH FIRST :limit ROWS ONLY
     ```
 
@@ -316,7 +329,7 @@ parameters:
 
 ### Optional Parameters
 
-Parameters without `required: true` or with `default` values are optional:
+A parameter is required unless it has a `default` or sets `required: false`:
 
 ```yaml
 parameters:
@@ -341,9 +354,9 @@ Add security controls to tools for enhanced protection:
 
 ```yaml
 tools:
-  execute_dynamic_sql:
+  get_user_profile:
     source: ibmi-system
-    description: "Execute dynamic SQL with safety controls"
+    description: "Look up one user profile"
     statement: |
       SELECT * FROM user_profiles WHERE user_name = :user_name
     security:
@@ -356,9 +369,9 @@ tools:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `readOnly` | boolean | `true` | Restrict to read-only operations (SELECT queries) |
+| `readOnly` | boolean | `true` | Allow only `SELECT` and `WITH` statements |
 | `maxQueryLength` | number | `10000` | Maximum SQL query length in characters |
-| `forbiddenKeywords` | array | `[]` | Additional forbidden SQL keywords beyond defaults |
+| `forbiddenKeywords` | array | `[]` | SQL keywords the statement must not contain |
 
 <Tabs>
   <Tab title="readOnly">
@@ -369,11 +382,7 @@ tools:
       readOnly: true  # Enforce SELECT-only operations
     ```
 
-    <Note>
-    **Best Practice**: Mark all tools that don't modify data as `readOnly: true`. This provides clear documentation and can be used for access control.
-    </Note>
-
-    **Default:** `true` (for safety - tools are read-only by default)
+    **Default:** `true`. A file with a statement other than `SELECT` or `WITH` fails to load unless that tool sets `readOnly: false`.
   </Tab>
 
   <Tab title="maxQueryLength">
@@ -397,13 +406,9 @@ tools:
       forbiddenKeywords: ["DROP", "DELETE", "UPDATE", "TRUNCATE", "ALTER"]
     ```
 
-    **Default:** `[]` (empty - uses built-in defaults)
+    **Default:** `[]`
 
-    **Use case:** Useful for `execute_sql` tools that accept dynamic SQL. Prevents destructive operations while allowing flexible queries.
-
-    <Note>
-    These keywords are added to the default forbidden list. The server has built-in protections against destructive operations.
-    </Note>
+    The server refuses a statement that contains a listed keyword, even when the tool sets `readOnly: false`. Keywords that are not listed are not checked.
   </Tab>
 </Tabs>
 
@@ -427,9 +432,9 @@ tools:
     responseFormat: markdown
     statement: |
       SELECT
-        '# System Status Report' AS header,
-        '## CPU: ' || cpu_utilization || '%' AS cpu,
-        '## Memory: ' || ROUND((used_memory * 100.0 / total_memory), 2) || '%' AS memory
+        elapsed_cpu_used AS cpu_percent,
+        main_storage_size AS main_storage_kb,
+        system_asp_used AS system_asp_percent
       FROM TABLE(QSYS2.SYSTEM_STATUS()) X
 ```
 
@@ -464,7 +469,7 @@ The two fields **compose**: `fetchAllRows` is the pagination *policy*; `rowsToFe
 | `fetchAllRows: true` alone | Paginate with `IBMI_PAGINATION_DEFAULT_PAGE_SIZE` (default `1000`) per fetch |
 | `fetchAllRows: true, rowsToFetch: N` | Paginate with **N rows per fetch** — tune per tool for wide rows |
 
-When the paginated result hits `IBMI_PAGINATION_MAX_ROWS`, the server truncates the rows returned and emits a warning log. The CLI surfaces the truncation in the output footer so callers know the result was clipped.
+When the paginated result hits `IBMI_PAGINATION_MAX_ROWS`, the server truncates the rows returned and logs a warning, but the tool's response does not say so. The CLI shows the truncation in the output footer.
 
 <Warning>
 **Context-bloat warning:** Large result sets consume LLM context quickly. Prefer `rowsToFetch` with a deliberate small value; only use `fetchAllRows` for small catalogs or when the caller has explicitly requested a full dump.
@@ -521,7 +526,7 @@ When the paginated result hits `IBMI_PAGINATION_MAX_ROWS`, the server truncates 
     - You don't know the result size up front but want completeness
 
     <Warning>
-    Paginated fetches are bounded by `IBMI_PAGINATION_MAX_ROWS` (default `30000`). Beyond that the server truncates and flags the result — do not rely on `fetchAllRows` for true bulk exports.
+    Paginated fetches are bounded by `IBMI_PAGINATION_MAX_ROWS` (default `30000`). Beyond that the server truncates the result, and the tool's response does not say so — do not rely on `fetchAllRows` for true bulk exports.
     </Warning>
   </Tab>
 
@@ -560,9 +565,9 @@ When the paginated result hits `IBMI_PAGINATION_MAX_ROWS`, the server truncates 
         source: ibmi-system
         description: "Recent active jobs (up to 100)"
         statement: |
-          SELECT JOB_NAME, USER_NAME, CPU_USED
-          FROM QSYS2.ACTIVE_JOB_INFO
-          ORDER BY CPU_USED DESC
+          SELECT JOB_NAME, AUTHORIZATION_NAME, CPU_TIME
+          FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X
+          ORDER BY CPU_TIME DESC
         # No rowsToFetch / fetchAllRows → 100 rows
     ```
 
@@ -726,14 +731,14 @@ tools:
     description: "Audit user profile security settings (requires *AUDIT authority)"
     statement: |
       SELECT
-        user_profile_name,
+        authorization_name,
         status,
         previous_signon,
         days_until_password_expires,
         user_class_name,
         group_profile_name
       FROM qsys2.user_info
-      WHERE user_profile_name = :user_profile
+      WHERE authorization_name = :user_profile
     parameters:
       - name: user_profile
         type: string
@@ -790,11 +795,11 @@ tools:
     ```sql
     SELECT
       job_name AS "Job Name",
-      user_name AS "User",
-      cpu_used AS "CPU Time (ms)"
-    FROM qsys2.active_job_info
-    WHERE job_status = 'ACTIVE'
-    ORDER BY cpu_used DESC
+      authorization_name AS "User",
+      cpu_time AS "CPU Time (ms)"
+    FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X
+    WHERE job_status = 'RUN'
+    ORDER BY cpu_time DESC
     FETCH FIRST 100 ROWS ONLY
     ```
   </Accordion>

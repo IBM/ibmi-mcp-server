@@ -420,7 +420,7 @@ Use this token with any MCP client by including the header: `Authorization: Bear
 ```bash
 $ eval $(node get-access-token.js --quiet)
 $ echo $IBMI_MCP_ACCESS_TOKEN
-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiTVlVU0VSIiwiaG9zdCI6...
+Xk3vQ8mZr1TfYw5uB0sLhJ9aPcNe6KdGiRo2VxEtMn4qSyCbWj7...
 
 # Token is now set and ready to use with MCP clients
 ```
@@ -686,7 +686,7 @@ Once you have a token, configure your MCP client:
   </Accordion>
 
   <Accordion title="Connection Pool Exhaustion">
-    **Symptom**: "Max concurrent sessions reached" errors.
+    **Symptom**: "Maximum concurrent sessions reached" errors.
 
     **Solutions:**
     - Increase `IBMI_AUTH_MAX_CONCURRENT_SESSIONS`
@@ -716,7 +716,7 @@ When enabled (`IBMI_HTTP_AUTH_ENABLED=true`), the server provides these endpoint
     Explore all configuration options for the MCP server
   </Card>
   <Card title="Client Integrations" icon="plug" href="/clients/overview">
-    Connect Claude Desktop, VSCode, Cursor, and other MCP clients
+    Connect Claude Desktop, VSCode, and other MCP clients
   </Card>
   <Card title="SQL Tools" icon="database" href="/sql-tools/overview">
     Create custom SQL operations for authenticated users

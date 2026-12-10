@@ -11,6 +11,10 @@ The Gemini CLI provides command-line access to Google's Gemini AI models with MC
 **Configuration**: `~/.gemini/settings.json`
 </Note>
 
+<Note>
+Google replaced Gemini CLI with [Antigravity CLI](https://antigravity.google/) for free and Google One users in June 2026. This page is for Gemini CLI.
+</Note>
+
 ## Configuration File Location
 
 Gemini CLI stores its MCP server configuration at:
@@ -23,13 +27,6 @@ Where `~` is your home directory.
 
 ## Local (Stdio) Setup
 
-**Step 1: Install Gemini CLI** (if not already installed)
-```bash
-# Follow installation instructions from Gemini CLI documentation
-```
-
-**Step 2: Edit settings file**
-
 Open `~/.gemini/settings.json` and add the following to the `mcpServers` object:
 
 ```json
@@ -37,7 +34,7 @@ Open `~/.gemini/settings.json` and add the following to the `mcpServers` object:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -66,14 +63,13 @@ For a server running with `MCP_AUTH_MODE=oauth` (see [OAuth Authentication](/ser
 {
   "mcpServers": {
     "ibmi-mcp": {
-      "url": "https://mcp.example.com/mcp",
-      "type": "http"
+      "httpUrl": "https://mcp.example.com/mcp"
     }
   }
 }
 ```
 
-If your version of Gemini CLI supports OAuth for remote MCP servers, it opens a browser sign-in on first use. If it does not, add an `Authorization: Bearer <token>` header with an access token from your identity provider. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
+Gemini CLI opens a browser sign-in when the server asks for one. To sign in again later, run `/mcp auth ibmi-mcp`. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
 
 ### With IBM i Tokens (Deprecated)
 
@@ -100,8 +96,7 @@ Add to `~/.gemini/settings.json`:
 {
   "mcpServers": {
     "ibmi-mcp": {
-      "url": "http://localhost:3010/mcp",
-      "type": "http",
+      "httpUrl": "http://localhost:3010/mcp",
       "headers": {
         "Authorization": "Bearer YOUR_ACCESS_TOKEN_HERE"
       }
@@ -138,7 +133,7 @@ You can configure multiple MCP servers for different purposes:
   "mcpServers": {
     "ibmi-dev": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/path/to/dev-tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/path/to/dev-tools"],
       "env": {
         "DB2i_HOST": "dev-ibmi.company.com",
         "DB2i_USER": "devuser",
@@ -147,8 +142,7 @@ You can configure multiple MCP servers for different purposes:
       }
     },
     "ibmi-prod": {
-      "url": "https://prod-mcp.company.com/mcp",
-      "type": "http",
+      "httpUrl": "https://prod-mcp.company.com/mcp",
       "headers": {
         "Authorization": "Bearer PROD_TOKEN"
       }
@@ -196,9 +190,9 @@ Load specific toolsets for focused workflows:
     "ibmi-performance": {
       "command": "npx",
       "args": [
-        "@ibm/ibmi-mcp-server@latest", "-y",
+        "-y", "@ibm/ibmi-mcp-server@latest",
         "--tools", "/path/to/tools",
-        "--toolsets", "performance,monitoring"
+        "--toolsets", "performance"
       ],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",

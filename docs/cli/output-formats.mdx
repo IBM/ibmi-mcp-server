@@ -13,8 +13,9 @@ The output format is determined by this priority chain:
 
 1. `--raw` flag (shorthand for `--format json`)
 2. `--format <type>` flag (`table`, `json`, `csv`, `markdown`)
-3. `format:` in `.ibmi/config.yaml`
-4. **Auto-detect**: `table` when output is a TTY, `json` when piped
+3. `--stream` flag ([one JSON object per line](#ndjson-streaming))
+4. `format:` in `.ibmi/config.yaml`
+5. **Auto-detect**: `table` when output is a TTY, `json` when piped
 
 This means interactive terminal sessions default to human-readable tables, while piped commands automatically switch to machine-parseable JSON.
 
@@ -85,7 +86,7 @@ On error:
 
 ## NDJSON (Streaming)
 
-One JSON object per row, separated by newlines. Ideal for streaming processing and large result sets.
+`--stream` prints one JSON object per row, separated by newlines. The CLI fetches the whole result, up to the row limit, before it prints the first row.
 
 ```bash
 ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE" --stream
@@ -97,7 +98,7 @@ ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE" --stream
 {"EMPNO":"000030","FIRSTNME":"SALLY","LASTNAME":"KWAN"}
 ```
 
-Process rows incrementally:
+Process the rows one by one:
 
 ```bash
 ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE" --stream | while IFS= read -r row; do
@@ -142,10 +143,11 @@ ibmi sql "SELECT EMPNO, FIRSTNME, LASTNAME FROM SAMPLE.EMPLOYEE FETCH FIRST 3 RO
 
 ```markdown
 | EMPNO  | FIRSTNME  | LASTNAME |
-|--------|-----------|----------|
+| ------ | --------- | -------- |
 | 000010 | CHRISTINE | HAAS     |
 | 000020 | MICHAEL   | THOMPSON |
 | 000030 | SALLY     | KWAN     |
+[dev] myhost.com · 3 rows · 0.12s
 ```
 
 ---

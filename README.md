@@ -62,7 +62,7 @@ The MCP Server enables AI agents to execute SQL queries on IBM i systems through
 ### Quick Start
 
 **Prerequisites:**
-- [Mapepire](#setup-mapepire) running on IBM i (port 8076)
+- [Mapepire](#setup-mapepire) running on IBM i (port 8076), or installed there and reached [over SSH](./docs/configuration.mdx#ssh-transport) with a key. SSH needs 0.7.0 or later; until 0.7.0 is stable, use `@next`
 - Node.js 22.17+ installed
 
 **Get Started:**
@@ -83,6 +83,8 @@ The MCP Server enables AI agents to execute SQL queries on IBM i systems through
    EOF
    ```
 
+   > If Mapepire uses a self-signed certificate, also add `ca-file` or `server-cert-file`, with the path of its PEM file, to the source in `tools/performance/performance.yaml`. On a test system you can set `ignore-unauthorized: true` there instead.
+
 3. **Start the server:**
    ```bash
    npx -y @ibm/ibmi-mcp-server@latest \
@@ -98,13 +100,15 @@ The MCP Server enables AI agents to execute SQL queries on IBM i systems through
 
    ```bash
    docker run --rm --name ibmi-mcp-server \
-     -v /path/to/tools/:/tools \
-     -v /path/to/.env/:/.env \
+     -v /path/to/tools:/tools \
+     -v /path/to/.env:/.env \
      -e MCP_SERVER_CONFIG=/.env \
-     -p 3010:3010 ghcr.io/ibm/ibmi-mcp-server:latest
+     -e TOOLS_YAML_PATH=/tools \
+     -e MCP_ALLOW_UNAUTHENTICATED_HTTP=true \
+     -p 127.0.0.1:3010:3010 ghcr.io/ibm/ibmi-mcp-server:latest
    ```
 
-   > Replace the volume paths with your actual local paths to the tools directory and `.env` file.
+   > Replace the volume paths with your actual local paths to the tools directory and `.env` file. The server runs without authentication here, so the command publishes the port on your machine only.
 
 4. **Verify it's running:**
    ```bash
@@ -191,6 +195,8 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
+    # For a self-signed Mapepire certificate:
+    # ca-file: /path/to/mapepire-ca.crt
 
 tools:
   system_status:
@@ -256,7 +262,7 @@ Production-ready deployment configurations for containerized environments.
 ### Deployment Options
 
 - **Docker & Podman** - Complete stack with MCP Context Forge Gateway
-- **OpenShift** - Kubernetes deployment with S2I builds
+- **OpenShift** - Kubernetes deployment with on-cluster builds
 - **Production Features** - HTTPS, authentication, monitoring, caching
 
 > [!NOTE]
@@ -305,7 +311,7 @@ sc start mapepire
 > **Important Notes:**
 > - By default, Mapepire runs on port `8076`. You'll need this port number when configuring the `DB2i_PORT` variable in your `.env` file.
 > - Ensure your IBM i firewall allows inbound connections on port 8076
-> - For production deployments, configure SSL/TLS certificates (see official guide)
+> - The MCP server verifies Mapepire's TLS certificate. Install one that Node.js trusts (see the official guide), or give the server the certificate with `DB2i_CA_FILE` or `DB2i_SERVER_CERT_FILE`, and with `ca-file` or `server-cert-file` on each YAML source
 
 ---
 

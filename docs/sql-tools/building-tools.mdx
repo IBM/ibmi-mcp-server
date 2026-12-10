@@ -25,7 +25,6 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
-    ignore-unauthorized: true  # Development only
 
 # Define your SQL tools
 tools:
@@ -33,10 +32,10 @@ tools:
     source: ibmi-system
     description: "List currently active jobs on the IBM i system"
     statement: |
-      SELECT job_name, user_name, job_status, cpu_used, elapsed_time
-      FROM qsys2.active_job_info
-      WHERE job_status = 'ACTIVE'
-      ORDER BY cpu_used DESC
+      SELECT job_name, authorization_name, job_status, cpu_time, temporary_storage
+      FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X
+      WHERE job_status = 'RUN'
+      ORDER BY cpu_time DESC
       FETCH FIRST 20 ROWS ONLY
     parameters: []
 
@@ -48,6 +47,8 @@ toolsets:
     tools:
       - list_active_jobs
 ```
+
+The server verifies the TLS certificate of your IBM i. If it is self-signed, set `ca-file` or `server-cert-file` on the source, as described in [Sources](/sql-tools/sources).
 
 ### Step 2: Test Your Tool
 
@@ -90,11 +91,9 @@ Parameters make tools dynamic and reusable. Let's enhance our job listing tool w
             pattern: "^[A-Z][A-Z0-9_]*$"
             maxLength: 10
         statement: |
-          SELECT job_name, job_status, cpu_used, elapsed_time
-          FROM qsys2.active_job_info
-          WHERE user_name = :user_name
-          AND job_status = 'ACTIVE'
-          ORDER BY cpu_used DESC
+          SELECT job_name, job_status, cpu_time, temporary_storage
+          FROM TABLE(QSYS2.ACTIVE_JOB_INFO(CURRENT_USER_LIST_FILTER => :user_name)) X
+          ORDER BY cpu_time DESC
           FETCH FIRST 50 ROWS ONLY
     ```
   </Tab>
@@ -117,11 +116,10 @@ Parameters make tools dynamic and reusable. Let's enhance our job listing tool w
             max: 100
             description: "Maximum number of jobs to return"
         statement: |
-          SELECT job_name, user_name, job_status, cpu_used
-          FROM qsys2.active_job_info
-          WHERE (:user_filter IS NULL OR user_name = :user_filter)
-          AND job_status = 'ACTIVE'
-          ORDER BY cpu_used DESC
+          SELECT job_name, authorization_name, job_status, cpu_time
+          FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X
+          WHERE (:user_filter IS NULL OR authorization_name = :user_filter)
+          ORDER BY cpu_time DESC
           FETCH FIRST :max_rows ROWS ONLY
     ```
   </Tab>
@@ -135,15 +133,15 @@ Parameters make tools dynamic and reusable. Let's enhance our job listing tool w
         parameters:
           - name: status
             type: string
-            enum: ["ACTIVE", "ENDED", "OUTQ", "MSGW"]
-            default: "ACTIVE"
+            enum: ["RUN", "DEQW", "LCKW", "MSGW"]
+            default: "RUN"
             description: "Job status to filter by"
         statement: |
-          SELECT job_name, user_name, job_status,
-                 job_type, subsystem, elapsed_time
-          FROM qsys2.active_job_info
+          SELECT job_name, authorization_name, job_status,
+                 job_type, subsystem, cpu_time
+          FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X
           WHERE job_status = :status
-          ORDER BY elapsed_time DESC
+          ORDER BY cpu_time DESC
           FETCH FIRST 30 ROWS ONLY
     ```
   </Tab>
@@ -207,7 +205,7 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
-    ignore-unauthorized: true
+    ignore-unauthorized: false
 ```
 
 <Note>
@@ -928,18 +926,15 @@ tools:
     responseFormat: markdown
     statement: |
       SELECT
-        '# System Status Report' AS report_header,
-        '## Current Time: ' || CURRENT_TIMESTAMP AS timestamp_section,
-        '### CPU Utilization: ' || cpu_utilization || '%' AS cpu_info,
-        '### Memory Usage: ' ||
-          ROUND((current_unprotected_used * 100.0 / main_storage_size), 2) ||
-          '%' AS memory_info
+        elapsed_cpu_used AS cpu_percent,
+        main_storage_size AS main_storage_kb,
+        system_asp_used AS system_asp_percent
       FROM TABLE(QSYS2.SYSTEM_STATUS()) X
 ```
 
 ### Security Configuration
 
-Mark sensitive operations with `readOnly`:
+Tools are read-only by default, so a file with a statement other than `SELECT` or `WITH` fails to load. Set `readOnly: false` only on tools that write. Stating `readOnly: true` has the same effect as leaving it out:
 
 ```yaml
 tools:
@@ -954,63 +949,10 @@ tools:
         required: true
         pattern: "^[A-Z][A-Z0-9_]*$"
     statement: |
-      SELECT user_profile_name, status, previous_signon,
+      SELECT authorization_name, status, previous_signon,
              days_until_password_expires, user_class_name
       FROM qsys2.user_info
-      WHERE user_profile_name = :user_profile
-```
-
-### Error Handling and Validation
-
-Build robust tools with comprehensive error handling:
-
-```yaml
-tools:
-  validated_object_query:
-    source: ibmi-system
-    description: "Query objects with comprehensive validation"
-    parameters:
-      - name: library
-        type: string
-        required: true
-        pattern: "^[A-Z][A-Z0-9_]*$"
-        maxLength: 10
-        description: "Library name (must exist and be accessible)"
-      - name: object_filter
-        type: string
-        required: false
-        pattern: "^[A-Z*][A-Z0-9_*]*$"
-        maxLength: 10
-        description: "Object name filter (supports * wildcards)"
-    statement: |
-      WITH library_check AS (
-        SELECT library_name
-        FROM qsys2.library_info
-        WHERE library_name = :library
-      ),
-      object_list AS (
-        SELECT o.*, l.library_name
-        FROM library_check l,
-             table(qsys2.object_statistics(l.library_name,
-                   COALESCE(:object_filter, '*ALL'))) o
-      )
-      SELECT
-        CASE
-          WHEN NOT EXISTS(SELECT 1 FROM library_check)
-          THEN 'ERROR: Library ' || :library || ' not found or not accessible'
-          ELSE object_name
-        END AS result,
-        object_type,
-        object_size,
-        created_timestamp
-      FROM object_list
-      UNION ALL
-      SELECT
-        'ERROR: Library ' || :library || ' not found or not accessible',
-        NULL, NULL, NULL
-      FROM library_check
-      WHERE NOT EXISTS(SELECT 1 FROM library_check)
-      ORDER BY result
+      WHERE authorization_name = :user_profile
 ```
 
 ## Testing and Debugging
@@ -1025,9 +967,6 @@ npm run validate -- --tools my-tools.yaml
 
 # List available toolsets
 npm run start:http -- --list-toolsets --tools my-tools.yaml
-
-# Test specific tool execution
-npm run test -- --grep "yaml-sql"
 ```
 
 <Note>
@@ -1046,7 +985,7 @@ MCP_LOG_LEVEL=debug TOOLS_YAML_PATH=my-tools.yaml npm run start:http
 
 <AccordionGroup>
   <Accordion title="Parameter Binding Errors" icon="exclamation-triangle">
-    **Problem**: `Parameter :parameter_name not found in statement`
+    **Problem**: `No value for parameter ':username'`
 
     **Solution**: Ensure parameter names in the `statement` match exactly with parameter definitions:
 
@@ -1054,11 +993,13 @@ MCP_LOG_LEVEL=debug TOOLS_YAML_PATH=my-tools.yaml npm run start:http
     # ❌ Mismatch
     parameters:
       - name: user_name
+        type: string
     statement: "WHERE user = :username"  # Wrong parameter name
 
     # ✅ Correct
     parameters:
       - name: user_name
+        type: string
     statement: "WHERE user = :user_name"  # Matching parameter name
     ```
   </Accordion>
@@ -1070,8 +1011,7 @@ MCP_LOG_LEVEL=debug TOOLS_YAML_PATH=my-tools.yaml npm run start:http
 
     ```bash
     # Test in IBM i ACS or other SQL client
-    SELECT * FROM qsys2.active_job_info
-    WHERE user_name = 'TESTUSER'
+    SELECT * FROM TABLE(QSYS2.ACTIVE_JOB_INFO(CURRENT_USER_LIST_FILTER => 'TESTUSER')) X
     FETCH FIRST 10 ROWS ONLY;
     ```
   </Accordion>
@@ -1130,7 +1070,9 @@ sources:
     password: ${PROD_DB2i_PASS}
     port: 8076
     ignore-unauthorized: false
+```
 
+```yaml
 # environments/development.yaml
 sources:
   development:
@@ -1164,16 +1106,15 @@ Always include appropriate performance optimizations:
 ```yaml
 # ✅ Good: Row limiting and proper indexing
 statement: |
-  SELECT job_name, user_name, cpu_used
-  FROM qsys2.active_job_info
-  WHERE user_name = :user_name
-  ORDER BY cpu_used DESC
+  SELECT job_name, job_status, cpu_time
+  FROM TABLE(QSYS2.ACTIVE_JOB_INFO(CURRENT_USER_LIST_FILTER => :user_name)) X
+  ORDER BY cpu_time DESC
   FETCH FIRST 100 ROWS ONLY
 
 # ❌ Avoid: Unlimited results
 statement: |
-  SELECT * FROM qsys2.active_job_info
-  WHERE user_name = :user_name
+  SELECT *
+  FROM TABLE(QSYS2.ACTIVE_JOB_INFO(CURRENT_USER_LIST_FILTER => :user_name)) X
 ```
 
 ### Connection Pooling

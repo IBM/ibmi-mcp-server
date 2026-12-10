@@ -226,26 +226,22 @@ Validate SQL query syntax and verify that referenced tables, columns, functions,
 
 ```json
 {
+  "success": true,
   "data": [ /* PARSE_STATEMENT result rows */ ],
+  "rowCount": 3,
+  "executionTime": 85,
   "objectValidation": {
-    "tables": {
-      "valid": [{ "TABLE_SCHEMA": "...", "TABLE_NAME": "..." }],
-      "invalid": [{ "TABLE_SCHEMA": "...", "TABLE_NAME": "..." }]
-    },
-    "columns": {
-      "valid": [{ "TABLE_SCHEMA": "...", "TABLE_NAME": "...", "COLUMN_NAME": "..." }],
-      "invalid": [{ "TABLE_SCHEMA": "...", "TABLE_NAME": "...", "COLUMN_NAME": "..." }]
-    },
-    "routines": {
-      "valid": [{ "ROUTINE_SCHEMA": "...", "ROUTINE_NAME": "..." }],
-      "invalid": [{ "ROUTINE_SCHEMA": "...", "ROUTINE_NAME": "..." }]
-    }
+    "tables": { "valid": ["SAMPLE.EMPLOYEE"], "invalid": ["SAMPLE.NO_SUCH_TABLE"] },
+    "columns": { "valid": ["EMPNO"], "invalid": ["NO_SUCH_COLUMN"], "skipped": ["TOTAL"] },
+    "routines": { "valid": ["QSYS2.ACTIVE_JOB_INFO"], "invalid": [] }
   }
 }
 ```
 
+`objectValidation` is left out when the statement refers to no table or routine. `columns.skipped` lists unqualified columns that could not be checked, because the statement uses a CTE or a table function.
+
 <Warning>
-**Confidence levels**: Table validation is high-confidence — invalid tables will definitely cause query failures. Column and routine validation is advisory — CTE columns, UDTF outputs, and unqualified references may appear as false positives.
+**Confidence levels**: Table validation is high-confidence — invalid tables will definitely cause query failures. Column and routine validation is advisory, and may report false positives.
 </Warning>
 
 ---
@@ -264,16 +260,20 @@ Execute a SQL query on the IBM i database and return the results. Use this after
 
 ```json
 {
+  "success": true,
   "data": [ /* result rows */ ],
   "rowCount": 42,
   "executionTime": 156,
+  "truncated": false,
   "metadata": {
     "columns": [
-      { "name": "COLUMN_NAME", "type": "VARCHAR" }
+      { "name": "COLUMN_NAME", "type": "string" }
     ]
   }
 }
 ```
+
+`execute_sql` returns at most `IBMI_PAGINATION_MAX_ROWS` rows (30000 by default) and sets `truncated` to `true` when it stops there.
 
 #### Security
 
@@ -310,6 +310,7 @@ Generate the SQL DDL statement for an IBM i database object. Use this to see the
 
 ```json
 {
+  "success": true,
   "sql": "CREATE OR REPLACE TABLE ...",
   "object_name": "MYTABLE",
   "object_library": "MYLIB",

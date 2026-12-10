@@ -18,6 +18,8 @@ When you run `ibmi tool <name>`, the CLI:
 5. Executes the SQL with bind parameters
 6. Renders the result in the selected output format
 
+The CLI runs the tool on the system you select, for example with `--system`. It ignores the tool's `source` and the `sources` in the YAML file.
+
 ---
 
 ## Running a Tool
@@ -36,22 +38,22 @@ ibmi tool active_job_info \
 
 ### Dry Run
 
-Preview the resolved SQL and parameters without executing:
+Preview the SQL and parameters without executing:
 
 ```bash
 ibmi tool active_job_info --limit 5 --dry-run --tools ./tools/performance/performance.yaml
 ```
 
 ```
--- Dry Run: active_job_info
--- Parameters: limit=5
-
+Would execute:
+────────────────────────────────────────
 SELECT CPU_TIME, A.* FROM
 TABLE(QSYS2.ACTIVE_JOB_INFO(SUBSYSTEM_LIST_FILTER => 'QUSRWRK,QSYSWRK')) A
 ORDER BY CPU_TIME DESC
-FETCH FIRST ? ROWS ONLY
+FETCH FIRST :limit ROWS ONLY
 
-Bind values: [5]
+Parameters: {"limit":5}
+────────────────────────────────────────
 ```
 
 ---
@@ -94,8 +96,9 @@ YAML parameter definitions map directly to CLI flags:
 |----------------|----------|---------------|
 | `name: schema_name` | `--schema-name` | Underscore to kebab-case |
 | `type: string` | String value | Passed as-is |
-| `type: integer` | Number value | Parsed and validated |
-| `type: boolean` | Boolean flag | `--flag` or `--no-flag` |
+| `type: integer`, `type: float` | Number value | Parsed and validated |
+| `type: boolean` | Boolean flag | `--flag` means true |
+| `type: array` | Comma-separated values | `--names A,B,C` |
 | `required: true` | Required option | Error if missing |
 | `default: 50` | Optional with default | Used when not specified |
 
@@ -145,7 +148,7 @@ ibmi tools --tools ./tools/performance/performance.yaml,./tools/security/securit
 ibmi tools --tools ./tools/
 ```
 
-When loading a directory, all `.yaml` and `.yml` files are loaded and merged. Tool names must be unique across all loaded files.
+When loading a directory, all `.yaml` and `.yml` files are loaded and merged. If two files define the same tool name, the CLI uses the one it loads last.
 
 <Note>
 The `--tools` flag uses the same YAML format as the MCP server's `--tools` option. You can use the same tool files for both the CLI and the server.

@@ -24,7 +24,7 @@ Complete these prerequisites before starting the installation:
   </Step>
 
   <Step title="Install Mapepire on IBM i">
-    Mapepire must be running on your IBM i system before proceeding.
+    Mapepire must be running on your IBM i system before proceeding, unless you connect over [SSH](/configuration#ssh-transport), which starts it on demand.
 
     **Not installed yet?** Follow the [Setup Mapepire guide](/setup-mapepire) (takes ~10 minutes)
 
@@ -121,7 +121,7 @@ Choose your installation method based on your needs:
     ```
 
     <Tip>
-    Use `npm run rebuild` for a clean install if you encounter any issues.
+    Use `npm run rebuild` for a clean rebuild if you encounter any issues.
     </Tip>
 
     <Success>
@@ -194,12 +194,14 @@ Create your environment configuration file:
   </Tab>
 </Tabs>
 
+`DB2i_IGNORE_UNAUTHORIZED=true` turns off verification of the Mapepire certificate, so use it on test systems only. To verify a self-signed or private-CA certificate, remove that line and set `DB2i_CA_FILE` to a PEM file that holds the certificate or its CA. The tool file you create in Step 3 has its own `ignore-unauthorized` line; replace it there with `ca-file`.
+
 <Warning>
 Replace the connection values with your actual IBM i system credentials. The user profile must have appropriate authorities for database operations.
 </Warning>
 
 <Warning>
-**Mapepire is Required**: Before proceeding, you must have Mapepire running on your IBM i system. Mapepire is a modern database server for IBM i that provides SQL query execution over WebSocket connections, optimized for AI agent workloads. If you haven't installed it yet, follow our [Setup Mapepire guide](/setup-mapepire) to install and configure it. Default port: **8076**.
+**Mapepire is Required**: Before proceeding, you must have Mapepire running on your IBM i system. If you connect over [SSH](/configuration#ssh-transport), the daemon does not need to be running. Mapepire is a modern database server for IBM i that provides SQL query execution over WebSocket connections, optimized for AI agent workloads. If you haven't installed it yet, follow our [Setup Mapepire guide](/setup-mapepire) to install and configure it. Default port: **8076**.
 </Warning>
 
 <Success>
@@ -359,6 +361,9 @@ The HTTP server is stateless and serves MCP protocol revision `2026-07-28` and e
 | `--tools <path>` | Override YAML tools path | `--tools ./my-configs` |
 | `--toolsets <list>` | Load specific toolsets only. An unknown name stops startup | `--toolsets performance,security_audit` |
 | `--transport <type>` | Force transport type | `--transport http` |
+| `--builtin-tools` | Enable built-in schema discovery tools (`list_schemas`, `list_tables_in_schema`, `get_table_columns`, `get_related_objects`, `validate_query`) | `--builtin-tools` |
+| `--execute-sql` | Enable the `execute_sql` tool | `--execute-sql` |
+| `--admin <command>` | Send one command (`status`, `unblock <profile>` or `revoke <profile\|grantId>`) to the admin socket of a running server, print its reply and exit. Needs 0.7.0 or later | `--admin "status"` |
 | `--help` | Show help information | `--help` |
 | `--list-toolsets` | List available toolsets | `--list-toolsets` |
 
@@ -427,7 +432,7 @@ You've successfully set up the IBM i MCP Server! Here's what you accomplished:
 </Steps>
 
 Your MCP server is now ready for:
-- **Connecting AI clients** (IBM Bob, Claude Desktop, VSCode, Cursor)
+- **Connecting AI clients** (IBM Bob, Claude Desktop, VSCode)
 - **Creating custom SQL tools** for your specific use cases
 - **Building specialized agents** for IBM i administration and monitoring
 
@@ -437,7 +442,7 @@ Your MCP server is now ready for:
 
 <CardGroup cols={2}>
   <Card title="Client Integration" icon="plug" href="/clients/overview">
-    Connect the server to IBM Bob, Claude Desktop, VSCode, Cursor, and 10+ other MCP clients
+    Connect the server to IBM Bob, Claude Desktop, VSCode, and 10+ other MCP clients
   </Card>
   <Card title="SQL Tools" icon="database" href="/sql-tools/overview">
     Learn how to create custom SQL operations using YAML configurations

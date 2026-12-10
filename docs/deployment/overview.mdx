@@ -14,7 +14,7 @@ Deploy the IBM i MCP Server in containerized environments for production use, te
     Run the server using pre-built container images from GitHub Container Registry. Supports **amd64**, **arm64**, and **ppc64le** architectures.
   </Card>
   <Card title="OpenShift" icon="cloud" href="/deployment/openshift">
-    Deploy to Red Hat OpenShift using Kustomize with source-to-image (S2I) builds, auto-redeployment triggers, and enterprise-grade routing.
+    Deploy to Red Hat OpenShift using Kustomize with Dockerfile builds on the cluster, auto-redeployment triggers, and enterprise-grade routing.
   </Card>
 </CardGroup>
 
@@ -30,12 +30,13 @@ ghcr.io/ibm/ibmi-mcp-server
 
 | Architecture | Tag Pattern | Use Case |
 |-------------|-------------|----------|
+| **All three** | `v<version>`, `latest` | The image for the host's architecture is selected automatically |
 | **amd64** | `amd64-v<version>` | Standard x86-64 servers and cloud VMs |
 | **arm64** | `arm64-v<version>` | Apple Silicon Macs, ARM-based cloud instances |
 | **ppc64le** | `ppc64le-v<version>` | IBM Power Systems, running alongside IBM i |
 
 <Info>
-Images are built automatically by GitHub Actions when a new version tag is pushed. Each architecture gets its own tagged image.
+Every server release publishes the version tags. Only stable releases move `latest`; a pre-release is available under its version tags.
 </Info>
 
 ---
@@ -44,9 +45,9 @@ Images are built automatically by GitHub Actions when a new version tag is pushe
 
 All deployment methods require:
 
-1. **Mapepire running on IBM i** — The WebSocket-based SQL gateway that the MCP server connects to. See the [Setup Mapepire guide](/setup-mapepire) if not already configured.
+1. **Mapepire running on IBM i** — The WebSocket-based SQL gateway that the MCP server connects to. See the [Setup Mapepire guide](/setup-mapepire) if not already configured. With the [SSH transport](/configuration#ssh-transport) the daemon does not need to be running.
 2. **IBM i credentials** — Hostname, user profile, and password with database authorities. With the [built-in IBM i sign-on](/server-config/oauth-ibmi-signon) only the hostname is configured: each user signs on with their own profile.
-3. **Network connectivity** — The container must be able to reach your IBM i system on the Mapepire port (default: 8076).
+3. **Network connectivity** — The container must be able to reach your IBM i system on the Mapepire port (default: 8076), or on the SSH port with the SSH transport.
 
 ---
 
@@ -56,9 +57,9 @@ All deployment methods require:
 |---|---|---|
 | **Best for** | Local development, small teams, standalone deployments | Enterprise production, multi-tenant, CI/CD pipelines |
 | **Setup time** | 5 minutes | 30 minutes |
-| **Scaling** | Manual (docker-compose replicas) | Automatic (pod autoscaling) |
+| **Scaling** | Manual (docker-compose replicas) | Manual (`replicas` in the Deployment; keep 1 with the built-in IBM i sign-on) |
 | **TLS** | The server's own listener (`MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE`) or a reverse proxy | OpenShift Routes |
-| **Image builds** | Pre-built from GHCR | Source-to-Image (S2I) from Git |
+| **Image builds** | Pre-built from GHCR | Built on the cluster from Git |
 | **Monitoring** | Container logs | OpenShift console, OpenTelemetry |
 
 <Card title="Not ready for containers?" icon="terminal" href="/quickstart">

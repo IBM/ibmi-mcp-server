@@ -21,7 +21,7 @@ The IBM i MCP Server supports five parameter types:
 | `integer` | Whole numbers | Row limits, IDs, counts | `min`, `max`, `enum` |
 | `float` | Decimal numbers | Thresholds, percentages, measurements | `min`, `max`, `enum` |
 | `boolean` | True/false values | Flags, enable/disable options | None (inherently constrained) |
-| `array` | List of values | Multiple filters, batch operations | `minLength`, `maxLength`, `itemType` (required) |
+| `array` | List of values | Multiple filters, batch operations | `minLength`, `maxLength`, `itemType` |
 
 ## Parameter Structure
 
@@ -297,7 +297,7 @@ Boolean values are automatically converted to 1 (true) or 0 (false) in SQL queri
 
 ## Array Parameters
 
-Array parameters accept lists of values and require an `itemType` to specify the type of elements. They are **designed for SQL IN clauses** and automatically expand to multiple placeholders.
+Array parameters accept lists of values. `itemType` specifies the type of the elements and defaults to `string`. They are **designed for SQL IN clauses** and automatically expand to multiple placeholders.
 
 ### Array Input Format
 
@@ -313,7 +313,7 @@ Array parameters accept lists of values and require an `itemType` to specify the
 
 ### Available Constraints
 
-- **`itemType`**: **Required** - Type of array elements (`string`, `integer`, `float`, or `boolean`)
+- **`itemType`**: Type of array elements (`string`, `integer`, `float`, or `boolean`; default: `string`)
 - **`minLength`**: Minimum number of items
 - **`maxLength`**: Maximum number of items
 
@@ -405,8 +405,8 @@ If you need **AND logic** (matching ALL values), you'll need different SQL patte
 | `minLength` | string, array | Minimum length/count | `minLength: 1` |
 | `maxLength` | string, array | Maximum length/count | `maxLength: 50` |
 | `pattern` | string | Regular expression validation | `pattern: "^[A-Z][A-Z0-9]*$"` |
-| `enum` | string, integer, float, boolean | Allowed values only | `enum: [INDEX, TABLE, VIEW]` |
-| `itemType` | array | Type of array elements (**required**) | `itemType: string` |
+| `enum` | string, integer, float | Allowed values only | `enum: [INDEX, TABLE, VIEW]` |
+| `itemType` | array | Type of array elements (default: `string`) | `itemType: string` |
 
 ---
 
@@ -459,10 +459,11 @@ statement: |
 **Handling Optional Parameters:**
 ```yaml
 statement: |
-  SELECT * FROM qsys2.library_info
-  WHERE (:name_filter IS NULL OR library_name LIKE :name_filter)
-    AND (:type_filter IS NULL OR library_type = :type_filter)
-  ORDER BY library_name
+  SELECT objname, objowner, objsize
+  FROM TABLE(qsys2.object_statistics('*ALLUSR', '*LIB')) x
+  WHERE (:name_filter IS NULL OR objname LIKE :name_filter)
+    AND (:owner_filter IS NULL OR objowner = :owner_filter)
+  ORDER BY objname
 ```
 
 **Binding rules:**
@@ -537,12 +538,12 @@ tools:
     source: ibmi-system
     description: Search for libraries with filtering options
     statement: |
-      SELECT library_name, library_type, library_size
-      FROM qsys2.library_info
-      WHERE (:name_pattern IS NULL OR library_name LIKE :name_pattern)
-        AND (:type_filter IS NULL OR library_type = :type_filter)
-        AND (:min_size IS NULL OR library_size >= :min_size)
-      ORDER BY library_name
+      SELECT objname, objowner, objsize
+      FROM TABLE(qsys2.object_statistics('*ALLUSR', '*LIB')) x
+      WHERE (:name_pattern IS NULL OR objname LIKE :name_pattern)
+        AND (:owner_filter IS NULL OR objowner = :owner_filter)
+        AND (:min_size IS NULL OR objsize >= :min_size)
+      ORDER BY objname
       FETCH FIRST :max_rows ROWS ONLY
     parameters:
       - name: name_pattern
@@ -552,11 +553,11 @@ tools:
         pattern: "^[A-Z0-9%_*]+$"
         maxLength: 10
 
-      - name: type_filter
+      - name: owner_filter
         type: string
-        description: "Filter by library type"
+        description: "User profile that owns the library"
         required: false
-        enum: ["PROD", "TEST"]
+        maxLength: 10
 
       - name: min_size
         type: integer

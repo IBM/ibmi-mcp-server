@@ -7,8 +7,7 @@ Claude Desktop is the official desktop application for Claude, available for mac
 
 <Note>
 **Platform Support**: macOS and Windows
-**Transport Mode**: Stdio (local process management)
-**Note**: For remote HTTP servers, use Claude Code instead
+**Transport Modes**: Stdio (local) and HTTP (remote, through a connector)
 </Note>
 
 ## Configuration File Location
@@ -32,14 +31,7 @@ Claude Desktop stores its MCP server configuration in:
 
 For local development with the server running on your machine:
 
-**Step 1: Ensure server is installed**
-```bash
-cd ibmi-mcp-server
-npm install && npm run build
-npm link
-```
-
-**Step 2: Edit configuration file**
+**Step 1: Edit configuration file**
 
 Edit `claude_desktop_config.json`:
 
@@ -69,54 +61,20 @@ Edit `claude_desktop_config.json`:
 - User profile must have appropriate database authorities
 </Warning>
 
-**Step 3: Restart Claude Desktop**
+**Step 2: Restart Claude Desktop**
 
 Close and reopen Claude Desktop to load the new configuration.
 
-<Info>
-**Remote Servers**: Claude Desktop only supports local stdio servers. For connecting to remote MCP servers via HTTP, use [Claude Code](/clients/claude-code#remote-http-setup) instead, which supports HTTP transport.
-</Info>
+## Remote (HTTP) Setup
 
-## Environment Variable Expansion
+Claude Desktop reaches a remote server through a custom connector. Anthropic's cloud makes the connection, so the server must use HTTPS on port 443 and be reachable from [Anthropic's IP addresses](https://platform.claude.com/docs/en/api/ip-addresses). For a server inside your network, use [Claude Code](/clients/claude-code#remote-http-setup), which connects from your own machine.
 
-Claude Desktop supports environment variable expansion for secure credential management:
+1. In Claude, open **Customize** → **Connectors**.
+2. Select **Add**, then **Add custom connector**.
+3. Enter the server's URL, such as `https://mcp.example.com/mcp`, and select **Continue**.
+4. Choose **OAuth** as the sign-in method and select **Add**.
 
-```json
-{
-  "mcpServers": {
-    "ibmi-mcp": {
-      "command": "npx",
-      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "${IBMI_TOOLS_PATH}"],
-      "env": {
-        "DB2i_HOST": "${DB2i_HOST}",
-        "DB2i_USER": "${DB2i_USER}",
-        "DB2i_PASS": "${DB2i_PASS}",
-        "DB2i_PORT": "${DB2i_PORT:-8076}",
-        "MCP_TRANSPORT_TYPE": "stdio"
-      }
-    }
-  }
-}
-```
-
-**Supported syntax:**
-- `${VAR}` - Expands to the value of environment variable `VAR`
-- `${VAR:-default}` - Expands to `VAR` if set, otherwise uses `default`
-
-**Set environment variables** (before launching Claude Desktop):
-```bash
-# macOS/Linux
-export DB2i_HOST=your-ibmi-host.com
-export DB2i_USER=your-username
-export DB2i_PASS=your-password
-export IBMI_TOOLS_PATH=/absolute/path/to/tools
-
-# Windows (PowerShell)
-$env:DB2i_HOST="your-ibmi-host.com"
-$env:DB2i_USER="your-username"
-$env:DB2i_PASS="your-password"
-$env:IBMI_TOOLS_PATH="C:\path\to\tools"
-```
+On Team and Enterprise plans, an owner adds the connector first. With the [built-in IBM i sign-on](/server-config/oauth-ibmi-signon), which hasn't been tested with Claude Desktop, the server administrator must also add `https://claude.ai/api/mcp/auth_callback` to `OAUTH_REDIRECT_URIS`.
 
 ## Testing the Connection
 
@@ -144,15 +102,6 @@ If configured correctly, Claude should list the IBM i MCP tools and be able to e
     - Check Claude Desktop logs for errors
   </Accordion>
 
-  <Accordion title="Authentication Failed (Remote)">
-    **Symptoms**: Connection refused or 401 Unauthorized
-
-    **Solutions**:
-    - Verify server is running: `curl http://localhost:3010/healthz`
-    - OAuth: the token is missing, expired, or not issued for this server. See [OAuth troubleshooting](/server-config/oauth-troubleshooting)
-    - IBM i tokens (deprecated): confirm `MCP_AUTH_MODE=ibmi` and `IBMI_HTTP_AUTH_ENABLED=true`, and get a fresh token with `node get-access-token.js --verbose` (tokens expire after 1 hour by default)
-  </Accordion>
-
   <Accordion title="Tools Not Loading">
     **Symptoms**: Server connects but no tools available
 
@@ -171,7 +120,7 @@ If configured correctly, Claude should list the IBM i MCP tools and be able to e
     - Test IBM i connectivity: `ping your-ibmi-host`
     - Verify Mapepire is running: `netstat -an | grep 8076`
     - Check firewall allows port 8076
-    - Verify credentials with: `node get-access-token.js --verbose`
+    - Verify credentials with the [IBM i CLI](/cli/getting-started): `ibmi system test <name>`
     - Ensure user has database authorities
   </Accordion>
 </AccordionGroup>
@@ -201,7 +150,7 @@ Configure multiple server instances for different IBM i systems:
       "env": {
         "DB2i_HOST": "prod-ibmi.company.com",
         "DB2i_USER": "PRODUSER",
-        "DB2i_PASS": "${PROD_PASSWORD}",
+        "DB2i_PASS": "prodpass",
         "MCP_TRANSPORT_TYPE": "stdio"
       }
     }
@@ -222,7 +171,7 @@ Load specific toolsets instead of all tools:
         "-y",
         "@ibm/ibmi-mcp-server@latest",
         "--tools", "/absolute/path/to/tools",
-        "--toolsets", "performance,security"
+        "--toolsets", "performance,security_vulnerability_assessment"
       ],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
@@ -254,7 +203,7 @@ Load specific toolsets instead of all tools:
 
 ## Additional Resources
 
-- [Claude Desktop Documentation](https://modelcontextprotocol.io/quickstart/user)
+- [Claude Desktop Documentation](https://modelcontextprotocol.io/docs/develop/connect-local-servers)
 - [MCP Specification](https://modelcontextprotocol.io/specification)
 - [IBM i MCP Quick Start](/quickstart)
 - [Troubleshooting Guide](/clients/overview#troubleshooting)

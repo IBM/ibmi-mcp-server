@@ -7,7 +7,7 @@ This repo ships two npm packages, and each one releases on its own version and i
 | [`@ibm/ibmi-mcp-server`](https://www.npmjs.com/package/@ibm/ibmi-mcp-server) | `packages/server` | `v<version>` | the multi-arch image (`amd64`, `arm64`, `ppc64le`) at `ghcr.io/ibm/ibmi-mcp-server` |
 | [`@ibm/ibmi-cli`](https://www.npmjs.com/package/@ibm/ibmi-cli) | `packages/cli` | `cli-v<version>` | nothing else |
 
-Each released package also gets a GitHub Release with its own notes and changelog (`packages/<pkg>/CHANGELOG.md`). The server's release is the one GitHub marks as latest. Releases up to `v0.7.0-alpha.0`, when one tag released both packages at the same version, are recorded in the root `CHANGELOG.md`.
+Each released package also gets a GitHub Release with its own notes and changelog (`packages/<pkg>/CHANGELOG.md`). Its title is `v<version>` for the server and `v<version> CLI` for the CLI. The server's release is the one GitHub marks as latest. Up to `v0.7.0-alpha.0`, one tag released both packages at the same version: the root `CHANGELOG.md` records those releases up to `v0.6.2`, and `.github/release-notes/v0.7.0-alpha.0.md` has the notes of the last one.
 
 ## How the CLI depends on the server
 

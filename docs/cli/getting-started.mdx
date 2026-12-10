@@ -10,7 +10,7 @@ Get the `ibmi` CLI running and connected to your IBM i system.
 ## Prerequisites
 
 - **Node.js 22.17+** installed on your development machine
-- **Mapepire** running on your IBM i system ([Setup Guide](/setup-mapepire))
+- **Mapepire** running on your IBM i system ([Setup Guide](/setup-mapepire)), or an SSH key for the system (see [SSH Connections](/cli/configuration#ssh-connections))
 - IBM i hostname, username, and password
 
 ---
@@ -54,6 +54,8 @@ You have two options for connecting to your IBM i system:
     ibmi system add dev --host myhost.com --user MYUSER --password '${DB2i_PASS}'
     ```
 
+    The CLI verifies the TLS certificate of the Mapepire server. If yours is self-signed or issued by your own certificate authority, add `--ca-file /path/to/cert.pem` to name the PEM file to verify it against. On a test system you can use `--no-verify-tls` instead, which accepts any certificate.
+
     Test the connection:
 
     ```bash
@@ -78,6 +80,8 @@ You have two options for connecting to your IBM i system:
     ibmi schemas
     ```
 
+    If the Mapepire certificate is self-signed or issued by your own certificate authority, also set `DB2i_CA_FILE` to the PEM file to verify it against.
+
     <Note>
     Named system connections take priority over environment variables. See [Configuration](/cli/configuration) for the full resolution order.
     </Note>
@@ -96,7 +100,7 @@ ibmi schemas
 ibmi tables SAMPLE
 
 # Run a SQL query
-ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE FETCH FIRST 5 ROWS ONLY"
+ibmi sql "SELECT EMPNO, FIRSTNME, LASTNAME FROM SAMPLE.EMPLOYEE FETCH FIRST 5 ROWS ONLY"
 ```
 
 You should see formatted table output like:
@@ -113,6 +117,8 @@ You should see formatted table output like:
 └────────┴───────────┴──────────┘
 [dev] myhost.com · 5 rows · 0.12s
 ```
+
+The CLI keeps the connection open as a [session](/cli/sessions), so your next command starts faster.
 
 ---
 
@@ -143,7 +149,7 @@ ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE" --raw
     Full reference for all commands, options, and examples
   </Card>
   <Card title="Configuration" icon="gear" href="/cli/configuration">
-    Multi-system config, output format defaults, and YAML tool paths
+    Multi-system config and output format defaults
   </Card>
   <Card title="Output Formats" icon="table" href="/cli/output-formats">
     Table, JSON, CSV, markdown, and NDJSON streaming

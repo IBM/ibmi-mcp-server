@@ -114,7 +114,6 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
-    ignore-unauthorized: true
 
 tools:
   list_active_jobs_for_user:
@@ -204,7 +203,8 @@ It checks:
   literals, delimited identifiers and comments first), placeholders in a tool with no parameters,
   `:param IS NULL` tests on a parameter that has a default, statements that mix `?` and `:name`,
   array parameters not wrapped in `( )`.
-- **Security**: non-`SELECT/WITH/VALUES` statements that are not marked `security.readOnly: false`.
+- **Security**: non-`SELECT/WITH/VALUES` statements that are not marked `security.readOnly: false`. The server
+  also rejects an unmarked `VALUES` statement, so write it as a `SELECT`.
 - **References**: every tool's `source` and every toolset entry exists across all files given.
 
 The server applies the same schema when it loads the file: an unknown key or a missing or blank `statement`

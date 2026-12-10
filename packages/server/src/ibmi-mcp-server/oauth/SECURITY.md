@@ -57,7 +57,7 @@ The server holds no service account password, no token-signing key and no encryp
 **On the wire:**
 
 - Browser to server: the password once per sign-on, in the body of the form `POST`, inside TLS. It is never in a URL. A TLS-terminating proxy in front of the server sees it in clear.
-- Server to Mapepire: `Authorization: Basic` on one WebSocket upgrade per connection, inside TLS. The server verifies Mapepire's certificate first, unless `DB2i_IGNORE_UNAUTHORIZED=true` turns that off (see Setup). It is sent again at each reconnect.
+- Server to Mapepire: `Authorization: Basic` on one WebSocket upgrade per connection, inside TLS. The server verifies Mapepire's certificate first, unless `DB2i_IGNORE_UNAUTHORIZED=true` turns that off (see `docs/server-config/oauth-ibmi-signon.mdx`). It is sent again at each reconnect.
 - Client to server: the access token on every MCP request, the refresh token only in `/oauth/token` request bodies.
 
 **On the IBM i:**
@@ -132,7 +132,7 @@ The IBM i acts on a profile after `QMAXSIGN` failed sign-ons; what it does (disa
 | Mapepire itself refused the profile | No | Not permitted through Mapepire |
 | IBM i unreachable before a connection opened | No | System unavailable |
 | Connection opened, then no answer in 20 seconds, the connection dropped, or an error the server does not recognise | Soft count, and towards the block at twice the maximum: the IBM i may have counted a failed sign-on | System unavailable |
-| Profile or password has a shape that cannot sign on (see Limitations) | No, nothing is sent | Says which rule |
+| Profile or password has a shape that cannot sign on (see `docs/server-config/oauth-reference.mdx`) | No, nothing is sent | Says which rule |
 
 - **Hard budget.** After `OAUTH_SIGNON_MAX_FAILURES` (default 2) rejected attempts with no success between them, nothing more is sent to the IBM i for that profile. The count does not decay with time. Reconnects count too.
 - **Results the server could not read.** A sign-on that was sent and then not answered, dropped, or answered with an error the server does not recognise may have been counted as failed on the IBM i. These results are counted together with the rejections, also without decay: after twice `OAUTH_SIGNON_MAX_FAILURES` sign-ons (default 4) with no success between them the profile is blocked in the same way. With the defaults the server forwards at most 2 sign-ons that the IBM i rejected and at most 4 that it may have rejected, until the profile is unblocked or the server restarts. No count is forgotten before then (see 10,000 profiles below). Where `QMAXSIGN` is 3 and 4 is too many, set `OAUTH_SIGNON_MAX_FAILURES=1`: the bounds are then 1 and 2.
@@ -156,7 +156,7 @@ Because mapepire-server holds the password of every connected user in its job, t
 - **Do not start Mapepire with `-Dcodeserver.jdbc.autoconnect=true`.** According to the mapepire-server source, releases 2.3.2 to 2.4.x then sign on again with the same wrong password when the socket closes, so one wrong password costs a second failed sign-on. This server cannot see that setting.
 - **Leave Mapepire's trace levels at their defaults**, and run mapepire-server 2.3.2 or later: earlier 2.x builds let any connected client read other connections' trace output.
 - **Check `QMAXSIGN` and `QMAXSGNACN`** against `OAUTH_SIGNON_MAX_FAILURES`; see Sign-On Budget and Unblocking.
-- **Tell users which passwords cannot be used here**: one that contains `:` or `%`, or begins with `*` (see Limitations).
+- **Tell users which passwords cannot be used here**: one that contains `:`, `%`, `;` or `"`, begins with `*`, ends with `\`, begins or ends with a space, or contains a non-ASCII character (see `docs/server-config/oauth-reference.mdx`).
 - **Leave `OAUTH_ALLOW_PRIVILEGED_PROFILES` off** unless you accept that a security officer's password sits in the Mapepire job while that officer is connected.
 
 On the MCP server host: run the server under its own user, mount the certificate and tool files read-only, and disable core dumps.

@@ -88,7 +88,7 @@ Bob has access to:
 
 The `mcp.json` includes two MCP servers:
 
-1. **`ibmi-mcp-server`**: Your local development server
+1. **`ibmi-mcp-server`**: The published npm package, run on your machine
    - Executes SQL queries against your IBM i system
    - Loads tools from `TOOLS_YAML_PATH` (default: `.bob/tools/services-tools.yaml`)
    - Uses `npx -y @ibm/ibmi-mcp-server@latest` to run the server
@@ -124,7 +124,7 @@ Bob will generate the YAML, validate it, and can test it against your connected 
 ├── mcp.json                     # Your actual configuration (not committed)
 ├── skills/
 │   └── ibmi-mcp-tool-builder    # Symlink to ../../skills/ibmi-mcp-tool-builder
-└── tools/                       # Your custom tool definitions (not committed)
+└── tools/                       # Tool definitions (committed)
     └── services-tools.yaml      # Example: Service-related tools (referenced in mcp.json)
 ```
 

@@ -5,6 +5,10 @@ description: "A lightweight command-line interface for querying, exploring, and 
 
 The `ibmi` CLI lets you interact with IBM i systems without starting the MCP server. Run SQL queries, explore schemas, execute YAML-defined tools, and manage multiple system connections — all from your terminal.
 
+<Note>
+These pages describe version 0.7.0. Until it is released as stable, install `@ibm/ibmi-cli@next`.
+</Note>
+
 ---
 
 ## Why Use the CLI?
@@ -29,7 +33,7 @@ The `ibmi` CLI lets you interact with IBM i systems without starting the MCP ser
 ## Quick Example
 
 ```bash
-# Add a system connection
+# Add a system connection (a self-signed certificate also needs --ca-file)
 ibmi system add dev --host myhost.com --user MYUSER --password '${DB2i_PASS}'
 
 # Run a query
@@ -59,9 +63,7 @@ If you already have `DB2i_HOST`, `DB2i_USER`, and `DB2i_PASS` environment variab
 
 ## How It Works
 
-The CLI reuses the same tool logic functions that power the MCP server's built-in tools. When you run `ibmi schemas`, it calls the same `listSchemasLogic` function that the MCP server uses when an AI agent invokes the `list_schemas` tool. This means you get identical query behavior and results whether you're using the CLI directly or going through an MCP client.
-
-For YAML-defined tools, the CLI loads tool definitions and dynamically converts YAML parameters into Commander.js options — `snake_case` parameter names become `--kebab-case` flags automatically.
+The CLI and the MCP server share the same tools, so `ibmi schemas` and an agent's `list_schemas` call return the same results. The CLI connects to your IBM i directly and doesn't need the server running.
 
 ```mermaid
 graph LR
@@ -77,14 +79,14 @@ graph LR
 
 <Tabs>
   <Tab title="NPM Package (Recommended)">
-    The CLI ships with the `@ibm/ibmi-mcp-server` package:
+    The CLI is the `@ibm/ibmi-cli` package:
 
     ```bash
     # Run directly with npx
-    npx -y @ibm/ibmi-mcp-server@latest ibmi --help
+    npx -y @ibm/ibmi-cli@latest --help
 
     # Or install globally
-    npm install -g @ibm/ibmi-mcp-server
+    npm install -g @ibm/ibmi-cli
     ibmi --help
     ```
   </Tab>

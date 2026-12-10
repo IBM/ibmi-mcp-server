@@ -24,10 +24,9 @@ Install Cline from the VSCode marketplace:
 
 **Step 1: Open Cline configuration**
 
-1. Open **Cline** in VSCode
-2. Click the hamburger menu icon (☰) → **MCP Servers**
-3. Choose **Local Servers** tab
-4. Click **Edit Configuration**
+1. In the Cline panel, click the **MCP Servers** icon in the top toolbar
+2. Open the **Configure** tab
+3. Click **Configure MCP Servers**
 
 **Step 2: Add configuration**
 
@@ -36,7 +35,7 @@ Install Cline from the VSCode marketplace:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -74,7 +73,7 @@ For a server running with `MCP_AUTH_MODE=oauth` (see [OAuth Authentication](/ser
 }
 ```
 
-If your version of Cline supports OAuth for remote MCP servers, it opens a browser sign-in on first use. If it does not, add an `Authorization: Bearer <token>` header with an access token from your identity provider. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
+Cline opens a browser sign-in when the server asks for one. If the server uses an external authorization server, you can instead add an `Authorization: Bearer <token>` header with an access token from your identity provider. The built-in IBM i sign-on does not accept such a token. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
 
 ### With IBM i Tokens (Deprecated)
 
@@ -95,10 +94,9 @@ node get-access-token.js --verbose
 
 **Step 3: Open Cline configuration**
 
-1. Open **Cline**
-2. Click the hamburger menu icon (☰) → **MCP Servers**
-3. Choose **Remote Servers** tab
-4. Click **Edit Configuration**
+1. In the Cline panel, click the **MCP Servers** icon in the top toolbar
+2. Open the **Configure** tab
+3. Click **Configure MCP Servers**
 
 **Step 4: Add remote server**
 
@@ -117,7 +115,7 @@ node get-access-token.js --verbose
 ```
 
 <Note>
-Cline uses `"type": "streamableHttp"` for HTTP connections (not just `"http"`).
+Set `"type": "streamableHttp"`. Without it, Cline uses the older SSE connection, which the server doesn't have.
 </Note>
 
 ## Testing the Connection
@@ -178,7 +176,7 @@ Configure different servers for dev and production:
   "mcpServers": {
     "ibmi-dev": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/path/to/dev-tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/path/to/dev-tools"],
       "env": {
         "DB2i_HOST": "dev-ibmi.company.com",
         "DB2i_USER": "DEVUSER",
@@ -207,9 +205,9 @@ Load specific toolsets for focused workflows:
     "ibmi-performance": {
       "command": "npx",
       "args": [
-        "@ibm/ibmi-mcp-server@latest", "-y",
+        "-y", "@ibm/ibmi-mcp-server@latest",
         "--tools", "/path/to/tools",
-        "--toolsets", "performance,security"
+        "--toolsets", "performance,security_vulnerability_assessment"
       ],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",

@@ -4,14 +4,14 @@ This directory contains Kubernetes/OpenShift manifests for deploying IBM i MCP S
 
 ## Overview
 
-The applications are deployed on OpenShift using a source-to-image (S2I) build strategy. With this strategy, the application can be built from source in a remote repository or local development environment. The deployment of MCP Context Forge is configured with an ImageStreamTag trigger; any new image build will trigger the application re-deployment.
+The applications are deployed on OpenShift using the Docker build strategy. With this strategy, the application can be built from its Dockerfile in a remote repository or local development environment. The deployment of MCP Context Forge is configured with an ImageStreamTag trigger; any new image build will trigger the application re-deployment.
 
 ## Prerequisites
 
 1. OpenShift cluster access
 2. `oc` CLI tool installed
 3. Kustomize installed
-4. A `.env` file in the `mcp-context-forge/` and `ibmi-mcp-server` directories with required environment variables
+4. A `.env` file in the `mcpgateway/` and `ibmi-mcp-server/` directories with required environment variables
 5. Enable Red Hat OpenShift internal image registry following the instructions in this [link](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/registry/setting-up-and-configuring-the-registry)
 
 ## Deployment Instructions
@@ -27,8 +27,13 @@ The applications are deployed on OpenShift using a source-to-image (S2I) build s
    # Get env file from ibmi mcp server repo
    wget -O ./ibmi-mcp-server/.env https://raw.githubusercontent.com/IBM/ibmi-mcp-server/refs/heads/main/.env.example
 
-   # Copy tools and secrets directories into deployment directory
-   cp -r ../../../../{tools,secrets} ibmi-mcp-server/
+   # Copy the tools directory into the deployment directory
+   cp -r ../../../../tools ibmi-mcp-server/
+
+   # Create the key files the kustomization expects
+   mkdir -p ibmi-mcp-server/secrets
+   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out ibmi-mcp-server/secrets/private.pem
+   openssl rsa -in ibmi-mcp-server/secrets/private.pem -pubout -out ibmi-mcp-server/secrets/public.pem
    ```
 
 2. **Configure DNS rebinding protection in `./ibmi-mcp-server/.env`**
@@ -115,9 +120,9 @@ The applications are deployed on OpenShift using a source-to-image (S2I) build s
    # Trigger a new build using the source from remote repo
    oc start-build mcp-context-forge
    oc start-build ibmi-mcp-server
-   # Trigger a new build using the source from local
-   oc start-build mcp-context-forge --from-dir=.
-   oc start-build ibmi-mcp-server --from-dir=.
+   # Trigger a new build using local source. Each directory is the root of a checkout
+   oc start-build mcp-context-forge --from-dir=/path/to/mcp-context-forge
+   oc start-build ibmi-mcp-server --from-dir=../../../..
    ```
 
 ## Built-in IBM i sign-on
@@ -166,7 +171,8 @@ These steps were not run on a cluster for this release. Check each on yours.
    MCP_ALLOWED_HOSTS=ibmi-mcp-server.apps.example.com
    MCP_TLS_CERT_FILE=/app/tls/tls.crt
    MCP_TLS_KEY_FILE=/app/tls/tls.key
-   MCP_TRUSTED_PROXIES=10.128.0.0/14   # where the router's connections come from
+   # Where the router's connections come from
+   MCP_TRUSTED_PROXIES=10.128.0.0/14
 
    MCP_AUTH_MODE=oauth
    MCP_RESOURCE_URL=https://ibmi-mcp-server.apps.example.com/mcp
