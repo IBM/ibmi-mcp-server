@@ -28,27 +28,34 @@ export const MapepirePortEnvSchema = z.preprocess(
 );
 
 /** Schema for a single system configuration entry. */
-export const SystemConfigSchema = z.object({
-  description: z.string().optional(),
-  host: z.string().min(1, "host is required"),
-  port: MapepirePortEnvSchema,
-  user: z.string().min(1, "user is required"),
-  password: z.string().optional(),
-  sshKey: z.string().min(1, "sshKey cannot be empty").optional(),
-  sshHostKeySha256: z
-    .string()
-    .min(1, "sshHostKeySha256 cannot be empty")
-    .optional(),
-  sshTechnique: z.enum(["tcp", "cli"]).optional(),
-  keepSession: z.boolean().optional(),
-  defaultSchema: z.string().optional(),
-  readOnly: z.boolean().default(false),
-  confirm: z.boolean().default(false),
-  timeout: z.coerce.number().int().positive().default(60),
-  maxRows: z.coerce.number().int().positive().default(5000),
-  ignoreUnauthorized: z.boolean().default(false),
-  tools: z.array(z.string()).optional(),
-});
+export const SystemConfigSchema = z
+  .object({
+    description: z.string().optional(),
+    host: z.string().min(1, "host is required"),
+    port: MapepirePortEnvSchema,
+    user: z.string().min(1, "user is required"),
+    password: z.string().optional(),
+    sshKey: z.string().min(1, "sshKey cannot be empty").optional(),
+    sshHostKeySha256: z
+      .string()
+      .min(1, "sshHostKeySha256 cannot be empty")
+      .optional(),
+    sshTechnique: z.enum(["tcp", "cli"]).optional(),
+    keepSession: z.boolean().optional(),
+    defaultSchema: z.string().optional(),
+    readOnly: z.boolean().default(false),
+    confirm: z.boolean().default(false),
+    timeout: z.coerce.number().int().positive().default(60),
+    maxRows: z.coerce.number().int().positive().default(5000),
+    ignoreUnauthorized: z.boolean().default(false),
+    caFile: z.string().min(1, "caFile cannot be empty").optional(),
+    tools: z.array(z.string()).optional(),
+  })
+  .refine((system) => !(system.ignoreUnauthorized && system.caFile), {
+    path: ["caFile"],
+    message:
+      "caFile says what to verify the certificate against, and ignoreUnauthorized: true turns verification off. Remove one of them.",
+  });
 
 /** Valid output format values. */
 const OutputFormatEnum = z.enum(["table", "json", "csv", "markdown"]);

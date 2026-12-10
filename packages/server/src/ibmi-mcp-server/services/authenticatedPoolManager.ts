@@ -91,6 +91,12 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
     // Read outside tryCatch: malformed options must fail before credentials are
     // stored, and tryCatch would put the raw option text in the sign-on response
     const jdbcOptions = config.db2iJdbcOptions;
+    // Also outside tryCatch: an unreadable certificate file must fail before
+    // credentials are stored.
+    const ignoreUnauthorized = !credentials.rejectUnauthorized;
+    const ca = ignoreUnauthorized
+      ? undefined
+      : mapepireCaPemFromEnv(process.env, credentials.host);
 
     return ErrorHandler.tryCatch(
       async () => {
@@ -108,9 +114,6 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
 
         // Store credentials mapping for this token
         this.credentialsMap.set(token, credentials);
-
-        const ignoreUnauthorized = !credentials.rejectUnauthorized;
-        const ca = !ignoreUnauthorized ? mapepireCaPemFromEnv() : undefined;
 
         // Convert IBMi credentials to pool connection config
         const poolConfig: PoolConnectionConfig = {
