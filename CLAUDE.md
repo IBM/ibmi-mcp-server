@@ -9,7 +9,7 @@ IBM i MCP Server monorepo — an npm workspaces repo that ships two published pa
 - **`@ibm/ibmi-mcp-server`** (`packages/server/`) — MCP server binary (`ibmi-mcp-server`). Production-grade MCP server enabling AI agents to interact with IBM i via Db2 for i. Uses Mapepire (WebSocket-based SQL gateway).
 - **`@ibm/ibmi-cli`** (`packages/cli/`) — the `ibmi` command-line interface. Depends on `@ibm/ibmi-mcp-server` (exact-pinned) and calls its tool logic directly for fast local execution without MCP protocol overhead.
 
-Both packages co-version: a single `v*` git tag releases both with the same version.
+Each package releases on its own version and tag: the server as `v<version>`, the CLI as `cli-v<version>`. The CLI's exact pin on the server must always equal the server's version in the repo, because npm links the workspace server only when they match. See `RELEASING.md`.
 
 ## Common Commands
 
@@ -41,9 +41,9 @@ npm run list-toolsets                       # List available toolsets (needs YAM
 npm run validate -- --tools <file.yaml>     # Validate a single tool YAML file
 
 # Release (see RELEASING.md)
-npm run release:prepare:patch   # Patch version bump (no commit)
-npm run release:prepare:minor   # Minor version bump (no commit)
-npm run release:finalize        # Commit on release/vX.Y.Z and open the release PR
+npm run release:prepare -- server=minor           # Bump one package (no commit)
+npm run release:prepare -- server=minor cli=patch # Bump both (no commit)
+npm run release:finalize                          # Commit on a release/ branch and open the release PR
 ```
 
 ### Run the server with npx

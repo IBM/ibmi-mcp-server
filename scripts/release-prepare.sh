@@ -1,19 +1,51 @@
 #!/usr/bin/env bash
 
 # release-prepare.sh
-# Generates a draft changelog and version bump for the monorepo.
-# Both @ibm/ibmi-mcp-server and @ibm/ibmi-cli get the same version.
+# Bumps the version of one or both packages and opens a changelog section for
+# each, without committing. Each package releases on its own version:
+#
+#   ./scripts/release-prepare.sh server=minor
+#   ./scripts/release-prepare.sh cli=patch
+#   ./scripts/release-prepare.sh server=minor cli=patch
+#   ./scripts/release-prepare.sh server=preminor --preid alpha
+#
+# The bump is any `npm version` keyword (patch, minor, major, prepatch,
+# preminor, premajor, prerelease) or an exact version. A server bump also moves
+# the CLI's exact pin to the new server version, because npm links the
+# workspace server only when the pin matches it.
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=release-common.sh
+source "$SCRIPT_DIR/release-common.sh"
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m'
+usage() {
+    echo "Usage: $0 <server|cli>=<bump> [<server|cli>=<bump>] [--preid <id>]"
+    echo "  bump: patch, minor, major, prepatch, preminor, premajor, prerelease, or X.Y.Z"
+    exit 1
+}
+
+SERVER_BUMP=""
+CLI_BUMP=""
+PREID=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --preid) [ -n "$2" ] || usage; PREID=(--preid "$2"); shift 2 ;;
+        server=?*) SERVER_BUMP=${1#*=}; shift ;;
+        cli=?*) CLI_BUMP=${1#*=}; shift ;;
+        *) usage ;;
+    esac
+done
+[ -n "$SERVER_BUMP$CLI_BUMP" ] || usage
+
+bump_for() {
+    case "$1" in
+        server) echo "$SERVER_BUMP" ;;
+        cli) echo "$CLI_BUMP" ;;
+    esac
+}
 
 echo -e "${BLUE}═══════════════════════════════════════════════════════════${NC}"
 echo -e "${BLUE}  IBM i MCP Server monorepo - Release Preparation${NC}"
@@ -38,8 +70,6 @@ if [ "$CURRENT_BRANCH" != "main" ]; then
     fi
 fi
 
-RELEASE_TYPE=${1:-auto}
-
 echo -e "${BLUE}Step 1: Running prerelease checks across workspaces${NC}"
 echo ""
 
@@ -61,35 +91,66 @@ fi
 echo -e "${GREEN}✓ Typecheck passed${NC}"
 echo ""
 
-echo -e "${BLUE}Step 2: Bumping version and generating changelog${NC}"
-echo "Release type: $RELEASE_TYPE"
+echo -e "${BLUE}Step 2: Bumping versions${NC}"
 echo ""
 
-# standard-version at root updates root package.json + CHANGELOG.md,
-# then sync-workspace-versions.mjs propagates the version into both
-# packages/*/package.json and pins the CLI's server dep to exact.
-if [ "$RELEASE_TYPE" == "auto" ]; then
-    npx standard-version --skip.commit --skip.tag
-elif [ "$RELEASE_TYPE" == "patch" ]; then
-    npx standard-version --skip.commit --skip.tag --release-as patch
-elif [ "$RELEASE_TYPE" == "minor" ]; then
-    npx standard-version --skip.commit --skip.tag --release-as minor
-elif [ "$RELEASE_TYPE" == "major" ]; then
-    npx standard-version --skip.commit --skip.tag --release-as major
-else
-    echo -e "${RED}Error: Invalid release type '$RELEASE_TYPE'${NC}"
-    echo "Valid types: auto, patch, minor, major"
-    exit 1
-fi
+TODAY=$(date +%Y-%m-%d)
+for pkg in "${PACKAGES[@]}"; do
+    BUMP=$(bump_for "$pkg")
+    [ -n "$BUMP" ] || continue
 
-node "$SCRIPT_DIR/sync-workspace-versions.mjs"
+    PREFIX=$(tag_prefix "$pkg")
+    OLD=$(pkg_version "$pkg")
+    npm version "$BUMP" "${PREID[@]}" --workspace "packages/$pkg" \
+        --no-git-tag-version --no-workspaces-update >/dev/null
+    NEW=$(pkg_version "$pkg")
+    echo -e "${GREEN}✓ $pkg: $OLD -> $NEW (tag $PREFIX$NEW)${NC}"
 
-NEW_VERSION=$(node -p "require('./package.json').version")
+    if [ "$pkg" = "server" ]; then
+        node -e '
+          const fs = require("fs"), f = "packages/cli/package.json";
+          const p = JSON.parse(fs.readFileSync(f, "utf8"));
+          p.dependencies["@ibm/ibmi-mcp-server"] = process.argv[1];
+          fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n");
+        ' "$NEW"
+        echo -e "${GREEN}✓ cli: pin on @ibm/ibmi-mcp-server -> $NEW${NC}"
+    fi
 
-echo ""
-echo -e "${GREEN}✓ Version bumped to $NEW_VERSION across all workspaces${NC}"
-echo -e "${GREEN}✓ Changelog generated${NC}"
-echo -e "${GREEN}✓ Files ready for review (not committed yet)${NC}"
+    # The compare link starts at the package's previous tag. Before the
+    # packages split, both shared the server's v<version> tags.
+    PREV_TAG="$PREFIX$OLD"
+    remote_tag_exists "$PREV_TAG" || PREV_TAG="v$OLD"
+
+    # Turn the "## Unreleased" heading into the new version's heading, or add
+    # an empty section under the file header when there is none.
+    CHANGELOG="packages/$pkg/CHANGELOG.md"
+    HEADING="## [$NEW](https://github.com/$REPO/compare/$PREV_TAG...$PREFIX$NEW) ($TODAY)"
+    node -e '
+      const fs = require("fs"), [f, heading] = process.argv.slice(1);
+      let s = fs.readFileSync(f, "utf8");
+      if (/^## Unreleased[ \t]*$/m.test(s)) {
+        s = s.replace(/^## Unreleased[ \t]*$/m, heading);
+      } else {
+        const i = s.search(/^## /m);
+        s = i < 0 ? s.trimEnd() + "\n\n" + heading + "\n" : s.slice(0, i) + heading + "\n\n" + s.slice(i);
+      }
+      fs.writeFileSync(f, s);
+    ' "$CHANGELOG" "$HEADING"
+    echo -e "${GREEN}✓ $CHANGELOG: section for $NEW${NC}"
+
+    echo ""
+    echo "Commits that touched packages/$pkg since $PREV_TAG:"
+    if PREV_SHA=$(remote_tag_commit "$PREV_TAG"); then
+        git log --oneline "$PREV_SHA..HEAD" -- "packages/$pkg"
+    else
+        echo "  (could not read $PREV_TAG from origin)"
+    fi
+    echo ""
+done
+
+echo "Refreshing package-lock.json..."
+npm install --package-lock-only --ignore-scripts >/dev/null
+echo -e "${GREEN}✓ package-lock.json refreshed${NC}"
 echo ""
 
 echo -e "${YELLOW}═══════════════════════════════════════════════════════════${NC}"
@@ -98,8 +159,11 @@ echo -e "${YELLOW}════════════════════�
 echo ""
 echo -e "${BLUE}Next steps:${NC}"
 echo "  1. Review changes: ${GREEN}git diff${NC}"
-echo "  2. Review changelog: ${GREEN}cat CHANGELOG.md${NC}"
-echo "  3. Write release notes: ${GREEN}.github/release-notes/v$NEW_VERSION.md${NC}"
+echo "  2. Write each new changelog section (packages/<pkg>/CHANGELOG.md)"
+for pkg in "${PACKAGES[@]}"; do
+    [ -n "$(bump_for "$pkg")" ] || continue
+    echo "  3. Write release notes: ${GREEN}.github/release-notes/$(tag_prefix "$pkg")$(pkg_version "$pkg").md${NC}"
+done
 echo "  4. Open the release PR: ${GREEN}./scripts/release-finalize.sh${NC}"
 echo "  5. To undo, run: ${GREEN}./scripts/release-undo.sh${NC}"
 echo ""

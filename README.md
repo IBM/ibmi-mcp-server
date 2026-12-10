@@ -38,7 +38,7 @@ This repo also ships the **`ibmi` CLI** ([`@ibm/ibmi-cli`](https://www.npmjs.com
 | Directory | Purpose | Documentation |
 |-----------|---------|---------------|
 | **`packages/server/`** | MCP server implementation (TypeScript) — `@ibm/ibmi-mcp-server` on npm | [Server README](./packages/server/README.md) |
-| **`packages/cli/`** | `ibmi` command-line interface — `@ibm/ibmi-cli` on npm, co-versioned with the server | [CLI README](./packages/cli/README.md) |
+| **`packages/cli/`** | `ibmi` command-line interface — `@ibm/ibmi-cli` on npm, released separately and pinned to an exact server version | [CLI README](./packages/cli/README.md) |
 | **`tools/`** | YAML-based SQL tool configurations | [Tools Guide](./tools/README.md) |
 | **`agents/`** | AI agent examples and integrations | [Agents Guide](./agents/README.md) |
 | **`client/`** | Python client examples for testing | [Client README](./client/README.md) |
