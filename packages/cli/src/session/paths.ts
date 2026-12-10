@@ -21,6 +21,7 @@ import {
 } from "fs";
 import { homedir, userInfo } from "os";
 import path from "path";
+import { systemTrustFiles } from "../config/trust-files.js";
 import type { ResolvedSystem, SystemConfig } from "../config/types.js";
 
 /** The socket and log file of one session. */
@@ -135,6 +136,16 @@ function userSecret(): string {
   return secret;
 }
 
+/** When a file last changed: new content in the same file is a new session. */
+function changedAt(file: string): number {
+  try {
+    return statSync(file).mtimeMs;
+  } catch {
+    // No file, or one that the session host reports as unreadable
+    return 0;
+  }
+}
+
 /**
  * Digest of everything that decides what a session connects to and how.
  * Two commands share a session only when it is equal.
@@ -146,13 +157,9 @@ function settingsDigest(
 ): string {
   const config = resolved.config;
   const keyPath = expandHome(config.sshKey ?? "");
-  let keyChanged = 0;
-  try {
-    // A new key in the same file is a new session
-    keyChanged = statSync(keyPath).mtimeMs;
-  } catch {
-    // The session host reports the unreadable key
-  }
+  const trust = systemTrustFiles(config);
+  const trustFile = trust.serverCertFile ?? trust.caFile;
+  const trustPath = trustFile ? path.resolve(expandHome(trustFile)) : "";
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -160,13 +167,15 @@ function settingsDigest(
         config.host.toLowerCase(),
         config.user.toUpperCase(),
         keyPath,
-        keyChanged,
+        changedAt(keyPath),
         config.sshHostKeySha256 ?? process.env.DB2i_SSH_HOST_KEY_SHA256 ?? null,
         sessionTechnique(config),
         process.env.DB2i_SSH_PORT ?? null,
         process.env.DB2i_JDBC_OPTIONS ?? null,
         config.port,
         config.ignoreUnauthorized,
+        trustPath,
+        changedAt(trustPath),
         // A changed password is a new session. The socket name ends up
         // readable by others (every user can list Windows named pipes), so
         // the password goes in only as a digest keyed with a secret of this

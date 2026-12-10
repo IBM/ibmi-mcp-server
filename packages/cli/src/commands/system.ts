@@ -167,6 +167,7 @@ export function registerSystemCommand(program: Command): void {
           { PROPERTY: "timeout", VALUE: `${sys.timeout}s` },
           { PROPERTY: "maxRows", VALUE: String(sys.maxRows) },
           { PROPERTY: "verifyTls", VALUE: String(!sys.ignoreUnauthorized) },
+          ...(sys.caFile ? [{ PROPERTY: "caFile", VALUE: sys.caFile }] : []),
           { PROPERTY: "description", VALUE: sys.description ?? "(none)" },
           {
             PROPERTY: "default",
@@ -216,8 +217,16 @@ export function registerSystemCommand(program: Command): void {
     .option("--description <desc>", "Description")
     .option("--read-only", "Block mutation queries", false)
     .option("--default-schema <schema>", "Default schema/library")
-    .option("--verify-tls", "Verify the server's TLS certificate", false)
-    .option("--no-verify-tls", "Accept any TLS certificate (default)")
+    .option(
+      "--verify-tls",
+      "Verify the server's TLS certificate (default)",
+      true,
+    )
+    .option("--no-verify-tls", "Accept any TLS certificate")
+    .option(
+      "--ca-file <path>",
+      "PEM file to verify the server's TLS certificate against (a CA bundle or a self-signed certificate)",
+    )
     .action(async (name: string, opts, cmd: Command) => {
       const format = getFormat(cmd);
       try {
@@ -258,6 +267,18 @@ export function registerSystemCommand(program: Command): void {
           );
         }
 
+        const caFile = opts["caFile"] as string | undefined;
+        if (caFile && !(opts["verifyTls"] as boolean)) {
+          throw new Error(
+            "--ca-file says what to verify the certificate against, and --no-verify-tls turns verification off. Use one of them.",
+          );
+        }
+        if (caFile && opts["sshKey"]) {
+          throw new Error(
+            "--ca-file applies to the Mapepire daemon: a system with --ssh-key does not use it.",
+          );
+        }
+
         const system: SystemConfig = {
           host,
           port,
@@ -282,6 +303,7 @@ export function registerSystemCommand(program: Command): void {
           timeout: 60,
           maxRows: 5000,
           ignoreUnauthorized: !(opts["verifyTls"] as boolean),
+          ...(caFile ? { caFile } : {}),
         };
 
         upsertSystem(name, system);

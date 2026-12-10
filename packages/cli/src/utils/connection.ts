@@ -16,6 +16,7 @@
 
 import { accessSync, constants } from "fs";
 import { resolvePassword } from "../config/credentials.js";
+import { systemTrustFiles } from "../config/trust-files.js";
 import type { ResolvedSystem } from "../config/types.js";
 import { expandHome } from "../session/paths.js";
 
@@ -52,6 +53,11 @@ export function applySystemEnv(
   process.env.DB2i_PORT = config.port.toString();
   process.env.DB2i_USER = config.user;
   process.env.DB2i_IGNORE_UNAUTHORIZED = String(config.ignoreUnauthorized);
+  // The system's own settings decide: a certificate file in the shell must
+  // not reach a system that does not verify, or one with its own caFile.
+  const trust = systemTrustFiles(config);
+  setOrDelete("DB2i_SERVER_CERT_FILE", trust.serverCertFile);
+  setOrDelete("DB2i_CA_FILE", trust.caFile);
   setOrDelete("DB2i_PASS", config.sshKey ? undefined : password);
   // A key in the shell must not turn a password system into an SSH one
   setOrDelete("DB2i_SSH_KEY", config.sshKey);

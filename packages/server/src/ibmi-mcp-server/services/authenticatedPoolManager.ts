@@ -24,6 +24,7 @@ import {
 } from "./baseConnectionPool.js";
 import { SqlToolSecurityConfig } from "@/ibmi-mcp-server/schemas/index.js";
 import { config } from "@/config/index.js";
+import { mapepireCaPemFromEnv } from "../utils/mapepirePoolTls.js";
 
 /**
  * Pool configuration options for authenticated sessions
@@ -90,6 +91,12 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
     // Read outside tryCatch: malformed options must fail before credentials are
     // stored, and tryCatch would put the raw option text in the sign-on response
     const jdbcOptions = config.db2iJdbcOptions;
+    // Also outside tryCatch: an unreadable certificate file must fail before
+    // credentials are stored.
+    const ignoreUnauthorized = !credentials.rejectUnauthorized;
+    const ca = ignoreUnauthorized
+      ? undefined
+      : mapepireCaPemFromEnv(process.env, credentials.host);
 
     return ErrorHandler.tryCatch(
       async () => {
@@ -114,7 +121,8 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
           user: credentials.user,
           password: credentials.password,
           port: credentials.port,
-          ignoreUnauthorized: !credentials.rejectUnauthorized,
+          ignoreUnauthorized,
+          ...(ca ? { ca } : {}),
           maxSize: options.maxSize || 10,
           startingSize: options.startingSize || 2,
           ...(jdbcOptions ? { jdbcOptions } : {}),

@@ -3,7 +3,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import path from "path";
 
@@ -180,6 +187,52 @@ describe("sessionFiles", () => {
       ).socket,
     ).not.toBe(base);
     expect(base).not.toContain("one");
+  });
+
+  it("gives a new session for another certificate file, or a changed one", () => {
+    const verifying = (caFile?: string): ResolvedSystem => ({
+      ...prod,
+      config: { ...prod.config, ignoreUnauthorized: false, caFile },
+    });
+    const socketFor = (caFile?: string) =>
+      sessionFiles(verifying(caFile), "1.0.0", "one").socket;
+    const ca = path.join(home, "ca.pem");
+    const other = path.join(home, "other.pem");
+    writeFileSync(ca, "first");
+    utimesSync(ca, 1000, 1000);
+    writeFileSync(other, "first");
+    utimesSync(other, 1000, 1000);
+
+    const base = socketFor(ca);
+    expect(socketFor(ca)).toBe(base);
+    expect(socketFor(undefined)).not.toBe(base);
+    expect(socketFor(other)).not.toBe(base);
+
+    utimesSync(ca, 2000, 2000);
+    expect(socketFor(ca)).not.toBe(base);
+  });
+
+  it("gives a new session for a certificate file in the shell", async () => {
+    const verifying: ResolvedSystem = {
+      ...prod,
+      config: { ...prod.config, ignoreUnauthorized: false },
+    };
+    const socketWithShellFile = async (file: string) => {
+      vi.resetModules();
+      vi.stubEnv("DB2i_SERVER_CERT_FILE", "");
+      vi.stubEnv("DB2i_CA_FILE", file);
+      const paths = await import("../../src/session/paths.js");
+      return paths.sessionFiles(verifying, "1.0.0", "one").socket;
+    };
+    try {
+      const base = await socketWithShellFile("/shell/ca.pem");
+      expect(await socketWithShellFile("/shell/ca.pem")).toBe(base);
+      expect(await socketWithShellFile("/shell/other.pem")).not.toBe(base);
+      expect(await socketWithShellFile("")).not.toBe(base);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("makes the secret in one step and refuses an empty one", () => {
