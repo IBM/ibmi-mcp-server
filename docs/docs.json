@@ -84,6 +84,7 @@
             "pages": [
               "cli/commands",
               "cli/configuration",
+              "cli/sessions",
               "cli/output-formats",
               "cli/yaml-tools"
             ]

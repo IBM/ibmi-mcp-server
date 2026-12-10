@@ -103,7 +103,7 @@ ibmi tables SAMPLE
 ibmi sql "SELECT EMPNO, FIRSTNME, LASTNAME FROM SAMPLE.EMPLOYEE FETCH FIRST 5 ROWS ONLY"
 ```
 
-The first command opens a [session](/cli/configuration#sessions) that makes the next ones faster. You should see formatted table output like:
+You should see formatted table output like:
 
 ```
 ┌────────┬───────────┬──────────┐
@@ -117,6 +117,8 @@ The first command opens a [session](/cli/configuration#sessions) that makes the 
 └────────┴───────────┴──────────┘
 [dev] myhost.com · 5 rows · 0.12s
 ```
+
+The CLI keeps the connection open as a [session](/cli/sessions), so your next command starts faster.
 
 ---
 
@@ -147,7 +149,7 @@ ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE" --raw
     Full reference for all commands, options, and examples
   </Card>
   <Card title="Configuration" icon="gear" href="/cli/configuration">
-    Multi-system config, sessions, and output format defaults
+    Multi-system config and output format defaults
   </Card>
   <Card title="Output Formats" icon="table" href="/cli/output-formats">
     Table, JSON, CSV, markdown, and NDJSON streaming

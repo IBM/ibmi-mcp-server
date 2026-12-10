@@ -3,7 +3,14 @@ title: "Command Reference"
 description: "Complete reference for all IBM i CLI commands, options, and usage examples."
 ---
 
-All commands follow the pattern `ibmi <command> [arguments] [options]`. [Global options](/cli/configuration#output-format-priority) (`--system`, `--format`, `--raw`, `--stream`, `--tools`, `--no-color`) apply to every command. `--watch`, `--output` and `--fresh` apply to the commands that query a system: `sql`, `tool`, `schemas`, `tables`, `columns`, `related`, `describe` and `validate`. `--fresh` connects for this command only, instead of using the system's [session](/cli/configuration#sessions).
+All commands follow the pattern `ibmi <command> [arguments] [options]`.
+
+| Options | Work with |
+|---------|-----------|
+| `--system`, `--format`, `--raw`, `--stream`, `--tools`, `--no-color` | Every command |
+| `--watch`, `--output`, `--fresh` | `sql`, `tool`, `schemas`, `tables`, `columns`, `related`, `describe`, `validate` |
+
+`--fresh` connects for this command only, instead of using the system's [session](/cli/sessions).
 
 ---
 
@@ -32,7 +39,7 @@ ibmi sql "SELECT JOB_NAME FROM TABLE(QSYS2.ACTIVE_JOB_INFO())" --watch 5
 
 **SQL source priority:** positional argument > `--file` > piped stdin.
 
-**Row limit:** the limit is `--limit`, otherwise the system's `maxRows`. For a `SELECT`, `WITH` or `VALUES` statement the CLI appends `FETCH FIRST n ROWS ONLY`, unless the statement contains a comment, already has `FETCH FIRST`, `LIMIT` or `OFFSET`, or ends in a clause such as `FOR READ ONLY` or `WITH UR`. In every case the returned rows are cut to the limit, including result sets of `CALL`. When rows were dropped, `meta.hasMore` is `true` and the table footer says `(limited to N rows — raise --limit for more)`.
+**Row limit:** results stop at `--limit`, or at the system's `maxRows` when you don't pass it. When rows were left out, the table footer says so and `meta.hasMore` is `true` in JSON.
 
 <Note>
 Read-only mode is enabled by default. To execute INSERT, UPDATE, DELETE, or DDL statements, pass `--no-read-only` explicitly. A system configured with `readOnly: true` stays read-only even with `--no-read-only`.
@@ -289,11 +296,25 @@ ibmi system config-path                   # show config file locations
 | `remove <name>` | Remove a system connection |
 | `default <name>` | Set the default system |
 | `test [name]` | Test connectivity with a new connection (`--all` for all systems) |
-| `status` | Show the transport of each system and its session: `open` with its idle time, `starting`, `closed`, or `off` (`keepSession: false`). A session marked `earlier settings` was opened before the system's settings changed, and closes when it is idle |
+| `status` | Show the [session](/cli/sessions) of each system |
 | `disconnect [name]` | Close the session of a system (`--all` for all systems) |
 | `config-path` | Show config file locations |
 
-`system add` options: `--host`, `--port` (default `8076`), `--user`, `--password`, `--description`, `--read-only`, `--default-schema` (stored, but not applied to SQL yet), `--verify-tls` / `--no-verify-tls`, `--ca-file` (stores [`caFile`](/cli/configuration), the PEM file a self-signed or privately issued Mapepire certificate is verified against), `--no-keep-session` (connect for every command instead of keeping a [session](/cli/configuration#sessions)), and for an [SSH system](/cli/configuration#ssh-connections) `--ssh-key`, `--ssh-host-key-sha256` and `--ssh-technique tcp|cli`. By default the server's TLS certificate is verified (`ignoreUnauthorized: false`); `--no-verify-tls` stores `ignoreUnauthorized: true` and accepts any certificate, so use it on test systems only. `system show` reports the setting as `verifyTls`, and `system list` in the `VERIFY_TLS` column.
+#### `ibmi system add` options
+
+| Option | Description |
+|--------|-------------|
+| `--host <host>`, `--port <n>` | Address of the Mapepire server. The port defaults to `8076` |
+| `--user <user>`, `--password <value>` | IBM i user profile and password. Use `'${VAR}'` to read the password from the environment |
+| `--ca-file <path>` | PEM file for a self-signed or private Mapepire certificate |
+| `--no-verify-tls` | Accept any certificate. Test systems only |
+| `--read-only` | Allow only read-only SQL |
+| `--no-keep-session` | Connect again for every command. See [Sessions](/cli/sessions) |
+| `--ssh-key <path>` | Connect over [SSH](/cli/configuration#ssh-connections) with this key |
+| `--ssh-host-key-sha256 <fingerprint>` | Expected SSH host key |
+| `--ssh-technique <tcp\|cli>` | JDBC technique over SSH. Defaults to `tcp` |
+| `--description <text>` | Label for the system |
+| `--default-schema <schema>` | Stored, but not applied to SQL yet |
 
 ### `ibmi config show`
 

@@ -33,13 +33,13 @@ The CLI uses semantic exit codes for programmatic error handling:
 | `4` | SECURITY | Read-only violation or forbidden operation |
 | `5` | AUTH | Authentication failure |
 
-How the code is chosen, in order: a usage error is always `2`; a network or TLS failure (`ECONNREFUSED`, a certificate error, ...) is `1` `CONNECTION_ERROR`; then the SQLSTATE the database reports decides (class `08` is a connection error, class `28` is `5`, any other is `3`); then the server's error code (read-only and forbidden-statement violations are `4`). The message text is only a fallback. A SQL error that merely mentions a word such as `AUTHORS` or `PASSWORD_HASH` is `3`, not `5`.
+Some commands set an exit code even though they print a result:
 
-Commands that report instead of failing still set an exit code:
-
-- `ibmi validate` exits `3` when a check is `FAIL`. The report is still printed, with `"ok": true` in JSON.
-- `ibmi describe` exits `3` when DDL generation failed for every object. A partial failure exits `0`.
-- `ibmi sql --system a,b` exits `1` when any system failed.
+| Command | Exits with |
+|---------|------------|
+| `ibmi validate` | `3` when a check is `FAIL`, with `"ok": true` in JSON |
+| `ibmi describe` | `3` when every object failed |
+| `ibmi sql --system a,b` | `1` when any system failed |
 
 ### Exit Code Routing
 
@@ -136,7 +136,7 @@ Press `Ctrl+C` to stop.
 
 ## Sessions
 
-The CLI keeps a [session](/cli/configuration#sessions) open for each system, so commands after the first one start faster, and an agent's parallel commands can run at the same time. Treat every command as independent: it may run on the same IBM i job as an earlier command or on another one, so do not rely on a `QTEMP` table from an earlier command. Use `--fresh` for a command that needs its own new job.
+The CLI keeps a [session](/cli/sessions) open for each system, so an agent's commands start quickly and can run in parallel. Each command may run on a different IBM i job, so don't rely on a `QTEMP` table from an earlier one.
 
 ---
 

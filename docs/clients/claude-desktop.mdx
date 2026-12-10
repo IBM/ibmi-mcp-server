@@ -7,8 +7,7 @@ Claude Desktop is the official desktop application for Claude, available for mac
 
 <Note>
 **Platform Support**: macOS and Windows
-**Transport Mode**: Stdio (local process management)
-**Note**: For remote HTTP servers, use Claude Code instead
+**Transport Modes**: Stdio (local) and HTTP (remote, through a connector)
 </Note>
 
 ## Configuration File Location
@@ -66,48 +65,16 @@ Edit `claude_desktop_config.json`:
 
 Close and reopen Claude Desktop to load the new configuration.
 
-<Info>
-**Remote Servers**: Claude Desktop only supports local stdio servers. For connecting to remote MCP servers via HTTP, use [Claude Code](/clients/claude-code#remote-http-setup) instead, which supports HTTP transport.
-</Info>
+## Remote (HTTP) Setup
 
-## Environment Variable Expansion
+Claude Desktop reaches a remote server through a custom connector. Anthropic's cloud makes the connection, so the server must use HTTPS on port 443 and be reachable from [Anthropic's IP addresses](https://platform.claude.com/docs/en/api/ip-addresses). For a server inside your network, use [Claude Code](/clients/claude-code#remote-http-setup), which connects from your own machine.
 
-Claude Desktop supports environment variable expansion for secure credential management:
+1. In Claude, open **Customize** → **Connectors**.
+2. Select **Add**, then **Add custom connector**.
+3. Enter the server's URL, such as `https://mcp.example.com/mcp`, and select **Continue**.
+4. Choose **OAuth** as the sign-in method and select **Add**.
 
-```json
-{
-  "mcpServers": {
-    "ibmi-mcp": {
-      "command": "npx",
-      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/absolute/path/to/tools"],
-      "env": {
-        "DB2i_HOST": "${DB2i_HOST}",
-        "DB2i_USER": "${DB2i_USER}",
-        "DB2i_PASS": "${DB2i_PASS}",
-        "DB2i_PORT": "${DB2i_PORT:-8076}",
-        "MCP_TRANSPORT_TYPE": "stdio"
-      }
-    }
-  }
-}
-```
-
-**Supported syntax:**
-- `${VAR}` - Expands to the value of environment variable `VAR`
-- `${VAR:-default}` - Expands to `VAR` if set, otherwise uses `default`
-
-**Set environment variables** (before launching Claude Desktop):
-```bash
-# macOS/Linux
-export DB2i_HOST=your-ibmi-host.com
-export DB2i_USER=your-username
-export DB2i_PASS=your-password
-
-# Windows (PowerShell)
-$env:DB2i_HOST="your-ibmi-host.com"
-$env:DB2i_USER="your-username"
-$env:DB2i_PASS="your-password"
-```
+On Team and Enterprise plans, an owner adds the connector first. With the [built-in IBM i sign-on](/server-config/oauth-ibmi-signon), which hasn't been tested with Claude Desktop, the server administrator must also add `https://claude.ai/api/mcp/auth_callback` to `OAUTH_REDIRECT_URIS`.
 
 ## Testing the Connection
 
@@ -183,7 +150,7 @@ Configure multiple server instances for different IBM i systems:
       "env": {
         "DB2i_HOST": "prod-ibmi.company.com",
         "DB2i_USER": "PRODUSER",
-        "DB2i_PASS": "${PROD_PASSWORD}",
+        "DB2i_PASS": "prodpass",
         "MCP_TRANSPORT_TYPE": "stdio"
       }
     }
@@ -236,7 +203,7 @@ Load specific toolsets instead of all tools:
 
 ## Additional Resources
 
-- [Claude Desktop Documentation](https://modelcontextprotocol.io/quickstart/user)
+- [Claude Desktop Documentation](https://modelcontextprotocol.io/docs/develop/connect-local-servers)
 - [MCP Specification](https://modelcontextprotocol.io/specification)
 - [IBM i MCP Quick Start](/quickstart)
 - [Troubleshooting Guide](/clients/overview#troubleshooting)

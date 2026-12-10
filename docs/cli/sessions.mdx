@@ -1,0 +1,84 @@
+---
+title: "Sessions"
+description: "Keep a connection to your IBM i open between commands."
+---
+
+Connecting to an IBM i takes a second or more. The CLI does it once and keeps the connection open in the background as a session, so the commands that follow start faster.
+
+Sessions are on by default. Run two commands:
+
+```bash
+ibmi schemas          # connects and opens a session
+ibmi tables SAMPLE    # uses the open session
+```
+
+On a system that connects through Mapepire, the second command takes about 0.4 seconds instead of 1.2.
+
+## See your sessions
+
+```bash
+ibmi system status
+```
+
+```
+┌────────┬───────────┬──────────────────────────┬───────┐
+│ SYSTEM │ TRANSPORT │ SESSION                  │ PID   │
+├────────┼───────────┼──────────────────────────┼───────┤
+│ dev    │ mapepire  │ open · idle 0:12 of 5:00 │ 48213 │
+│ prod   │ mapepire  │ closed                   │       │
+└────────┴───────────┴──────────────────────────┴───────┘
+```
+
+## Close a session
+
+A session closes by itself after 5 minutes without a command. To close it sooner:
+
+```bash
+ibmi system disconnect dev
+ibmi system disconnect --all
+```
+
+<Warning>
+While a session is open, any program running under your OS user can send SQL through it without the password. Turn sessions off for a system where that matters.
+</Warning>
+
+## Skip or turn off sessions
+
+Use `--fresh` to run one command on its own connection:
+
+```bash
+ibmi sql "VALUES 1" --fresh
+```
+
+Use `--no-keep-session` when you add a system, so that every command connects again:
+
+```bash
+ibmi system add prod --host prod400.example.com --user PRODUSER --no-keep-session
+```
+
+## Run commands in parallel
+
+A session runs up to four commands at the same time, each on its own IBM i job, so parallel calls from an agent don't wait for each other. A session over SSH runs one at a time.
+
+Don't rely on anything an earlier command left on its job, such as a `QTEMP` table. The next command may run on a different job.
+
+## Settings
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `keepSession` in the [config file](/cli/configuration#system-properties) | `true` | Turns sessions on or off for a system |
+| `IBMI_SESSION_IDLE_SECONDS` | `300` | Seconds without a command before a session closes |
+| `IBMI_SESSION_POOL_SIZE` | `4` | Most commands that run at the same time in a session |
+
+Set the `IBMI_SESSION_*` variables in your shell. If you change the idle time, close the open session so that the next one uses it.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="SSH connections" icon="key" href="/cli/configuration#ssh-connections">
+    Connect without the Mapepire daemon
+  </Card>
+  <Card title="Agent integration" icon="robot" href="/cli/agent-integration">
+    Use the CLI from scripts and AI agents
+  </Card>
+</CardGroup>

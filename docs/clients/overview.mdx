@@ -97,17 +97,17 @@ The IBM i MCP Server supports two transport protocols:
 
 ## Client Comparison
 
-| Client | Platform | Stdio | HTTP | Authentication | Notes |
-|--------|----------|:-----:|:----:|:--------------:|-------|
-| **Claude Desktop** | macOS, Windows | ✅ | ❌ | N/A | Official desktop app (stdio only) |
-| **Claude Code** | CLI | ✅ | ✅ | OAuth or bearer token | CLI server management |
-| **IBM Bob** | IDE | ✅ | ✅ | Bearer token | IBM's AI assistant (6,000+ users) |
-| **VSCode** | Editor | ✅ | ✅ | Bearer token | Via Copilot Chat |
-| **Cursor** | Editor | ✅ | ✅ | Bearer token | AI-first code editor |
-| **Gemini CLI** | CLI | ✅ | ✅ | Bearer token | Google AI integration |
-| **Cline** | VSCode Ext | ✅ | ✅ | Bearer token | streamableHttp support |
+| Client | Local | Remote | Remote sign-in |
+|--------|:-----:|:------:|----------------|
+| **IBM Bob** | ✅ | ✅ | OAuth or token |
+| **Claude Desktop** | ✅ | ✅ | OAuth, for servers Anthropic's cloud can reach |
+| **Claude Code** | ✅ | ✅ | OAuth or token |
+| **VS Code** | ✅ | ✅ | OAuth or token |
+| **Cursor** | ✅ | ✅ | OAuth or token |
+| **Gemini CLI** | ✅ | ✅ | OAuth or token |
+| **Cline** | ✅ | ✅ | OAuth or token |
 
-"Bearer token" means the client can send a fixed `Authorization` header. Whether a client also runs the OAuth sign-in flow on its own depends on the client and its version; see [OAuth Remote Setup](#oauth-remote-setup).
+"Token" means a fixed `Authorization` header. The built-in IBM i sign-on accepts only OAuth; see [OAuth Remote Setup](#oauth-remote-setup).
 
 ## Setup Prerequisites
 

@@ -63,9 +63,7 @@ If you already have `DB2i_HOST`, `DB2i_USER`, and `DB2i_PASS` environment variab
 
 ## How It Works
 
-The CLI reuses the same tool logic functions that power the MCP server's built-in tools. When you run `ibmi schemas`, it calls the same `listSchemasLogic` function that the MCP server uses when an AI agent invokes the `list_schemas` tool. This means you get identical query behavior and results whether you're using the CLI directly or going through an MCP client.
-
-For YAML-defined tools, the CLI loads tool definitions and dynamically converts YAML parameters into Commander.js options — `snake_case` parameter names become `--kebab-case` flags automatically.
+The CLI and the MCP server share the same tools, so `ibmi schemas` and an agent's `list_schemas` call return the same results. The CLI connects to your IBM i directly and doesn't need the server running.
 
 ```mermaid
 graph LR

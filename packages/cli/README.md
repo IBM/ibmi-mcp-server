@@ -291,9 +291,15 @@ Optional: `--ssh-technique cli` (default `tcp`). In the config file these are `s
 
 ### Sessions
 
-The first command on a system, over SSH or to the Mapepire daemon, opens a **session**: a background process that keeps the connection and its SQL jobs open, so later commands skip the connect. On a Mapepire system a command then takes about 0.4 s instead of about 1.2 s, and commands that run at the same time use a pool of up to four SQL jobs (`IBMI_SESSION_POOL_SIZE`), so they do not wait for each other; an SSH session has one job and runs them one at a time. A session closes after 5 minutes with no command (`IBMI_SESSION_IDLE_SECONDS`) or with `ibmi system disconnect`. Treat each command as independent, because a later command may or may not run on the same job: a `QTEMP` table one command creates stays for whichever command next uses that job. Use `--fresh` for a new job, or set `keepSession: false` (`system add --no-keep-session`) to connect for every command.
+The CLI keeps the connection to each system open between commands, so later commands start faster. A session closes after 5 minutes without a command.
 
-Sessions live in `~/.ibmi/run/` (directory `0700`, sockets `0600`). The password of a Mapepire system reaches its session host on standard input only, never in its arguments or environment. Details: [Sessions](https://github.com/IBM/ibmi-mcp-server/blob/main/docs/cli/configuration.mdx#sessions).
+```bash
+ibmi system status            # see open sessions
+ibmi system disconnect dev    # close one
+ibmi sql "VALUES 1" --fresh   # run one command without a session
+```
+
+Don't rely on anything an earlier command left on its job, such as a `QTEMP` table. While a session is open, any program running under your OS user can use it without the password; pass `--no-keep-session` to `ibmi system add` to turn sessions off for a system. See [Sessions](https://github.com/IBM/ibmi-mcp-server/blob/main/docs/cli/sessions.mdx).
 
 ---
 
