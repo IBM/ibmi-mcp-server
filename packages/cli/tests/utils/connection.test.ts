@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { connectSystem } from "../../src/utils/connection.js";
 import type { ResolvedSystem } from "../../src/config/types.js";
 
@@ -24,6 +24,11 @@ describe("connectSystem", () => {
       ignoreUnauthorized: true,
     },
     source: "flag",
+  };
+
+  const verifyingSystem: ResolvedSystem = {
+    ...testSystem,
+    config: { ...testSystem.config, ignoreUnauthorized: false },
   };
 
   it("should set DB2i_HOST env var", async () => {
@@ -67,13 +72,60 @@ describe("connectSystem", () => {
   });
 
   it("should set ignoreUnauthorized to false when configured", async () => {
-    const system: ResolvedSystem = {
-      ...testSystem,
-      config: { ...testSystem.config, ignoreUnauthorized: false },
-    };
-    const cleanup = await connectSystem(system);
+    const cleanup = await connectSystem(verifyingSystem);
     expect(process.env.DB2i_IGNORE_UNAUTHORIZED).toBe("false");
     await cleanup();
+  });
+
+  it("should set DB2i_CA_FILE from the system's caFile", async () => {
+    process.env.DB2i_SERVER_CERT_FILE = "/stale/server.pem";
+    const system: ResolvedSystem = {
+      ...verifyingSystem,
+      config: { ...verifyingSystem.config, caFile: "/etc/ibmi/dev-ca.pem" },
+    };
+    const cleanup = await connectSystem(system);
+    expect(process.env.DB2i_CA_FILE).toBe("/etc/ibmi/dev-ca.pem");
+    expect(process.env.DB2i_SERVER_CERT_FILE).toBeUndefined();
+    await cleanup();
+  });
+
+  describe("with a certificate file in the shell", () => {
+    /** Loads the module as the CLI does at start, with the shell's file set. */
+    async function loadWithShellCaFile() {
+      vi.resetModules();
+      process.env.DB2i_CA_FILE = "/shell/ca.pem";
+      return import("../../src/utils/connection.js");
+    }
+
+    afterEach(() => {
+      vi.resetModules();
+    });
+
+    it("gives it to a verifying system that has no caFile", async () => {
+      const { connectSystem } = await loadWithShellCaFile();
+      const cleanup = await connectSystem(verifyingSystem);
+      expect(process.env.DB2i_CA_FILE).toBe("/shell/ca.pem");
+      await cleanup();
+    });
+
+    it("keeps it from a system that does not verify, and returns it to the next one", async () => {
+      const { connectSystem } = await loadWithShellCaFile();
+
+      const cleanup = await connectSystem(testSystem);
+      expect(process.env.DB2i_CA_FILE).toBeUndefined();
+      await cleanup();
+
+      const cleanupNext = await connectSystem(verifyingSystem);
+      expect(process.env.DB2i_CA_FILE).toBe("/shell/ca.pem");
+      await cleanupNext();
+    });
+
+    it("gives no file to an SSH system", async () => {
+      const { systemTrustFiles } = await loadWithShellCaFile();
+      expect(
+        systemTrustFiles({ ...verifyingSystem.config, sshKey: "~/.ssh/id" }),
+      ).toEqual({});
+    });
   });
 
   it("should expand env var references in password", async () => {

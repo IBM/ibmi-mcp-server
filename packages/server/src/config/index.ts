@@ -429,12 +429,18 @@ const EnvSchema = z.object({
     .transform((val) => val === "true" || val === "1"),
 
   /**
-   * How the built-in authorization server verifies the Mapepire server's
-   * certificate: the PEM of that exact certificate (`DB2i_SERVER_CERT_FILE`,
-   * host name not checked) or a PEM CA bundle (`DB2i_CA_FILE`, host name
-   * checked). With neither, Node's trust store is used, unless
-   * `DB2i_IGNORE_UNAUTHORIZED=true` is set: that turns verification off and
-   * cannot be combined with either file.
+   * How Mapepire TLS trust material is supplied:
+   * - Built-in IBM i sign-on: `DB2i_SERVER_CERT_FILE` is an exact certificate
+   *   pin (hostname not checked); `DB2i_CA_FILE` is a CA bundle (hostname
+   *   checked). With neither, Node's trust store is used.
+   * - Service-account / deprecated HTTP-auth pools: both files are passed as
+   *   Mapepire `ca` (trust anchor) with hostname verification still on — not
+   *   the OAuth pin semantics. YAML sources use their own `server-cert-file` /
+   *   `ca-file` only and do not inherit these env files (Node's `ca` replaces
+   *   default roots). With neither env nor per-source fields, Node's trust
+   *   store is used.
+   * `DB2i_IGNORE_UNAUTHORIZED=true` turns verification off and cannot be
+   * combined with either file. Pools never fetch a certificate from the peer.
    */
   DB2i_SERVER_CERT_FILE: optionalSetting,
   DB2i_CA_FILE: optionalSetting,
@@ -646,6 +652,9 @@ const CheckedEnvSchema = EnvSchema.superRefine((env, ctx) => {
       "Set DB2i_SERVER_CERT_FILE (the exact certificate) or DB2i_CA_FILE (a CA bundle), not both.",
     );
   }
+  // DB2i_IGNORE_UNAUTHORIZED=true with a certificate file is refused when the
+  // server starts (index.ts), not here: the ibmi CLI imports this module
+  // before it sets DB2i_IGNORE_UNAUTHORIZED for the selected system.
 
   if (env.MCP_AUTH_MODE !== "oauth" || env.OAUTH_ISSUER_URL) {
     return;

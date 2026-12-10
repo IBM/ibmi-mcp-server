@@ -33,6 +33,33 @@ const SHELL_SSH = {
   technique: process.env.DB2i_SSH_TECHNIQUE,
 };
 
+/**
+ * Certificate files from the shell, read when the CLI starts for the same
+ * reason: a system without `caFile` gets these back.
+ */
+const SHELL_TLS = {
+  serverCertFile: process.env.DB2i_SERVER_CERT_FILE?.trim() || undefined,
+  caFile: process.env.DB2i_CA_FILE?.trim() || undefined,
+};
+
+/**
+ * The file the Mapepire certificate of a system is verified against: its own
+ * `caFile`, or else the one in the shell (`DB2i_SERVER_CERT_FILE` before
+ * `DB2i_CA_FILE`). A system that connects over SSH or does not verify the
+ * certificate has none, whatever the shell holds.
+ */
+export function systemTrustFiles(config: ResolvedSystem["config"]): {
+  serverCertFile?: string;
+  caFile?: string;
+} {
+  if (config.sshKey || config.ignoreUnauthorized) return {};
+  if (config.caFile) return { caFile: config.caFile };
+  if (SHELL_TLS.serverCertFile) {
+    return { serverCertFile: SHELL_TLS.serverCertFile };
+  }
+  return SHELL_TLS.caFile ? { caFile: SHELL_TLS.caFile } : {};
+}
+
 function setOrDelete(name: string, value: string | undefined): void {
   if (value) process.env[name] = value;
   else delete process.env[name];
@@ -51,6 +78,11 @@ export function applySystemEnv(
   process.env.DB2i_PORT = config.port.toString();
   process.env.DB2i_USER = config.user;
   process.env.DB2i_IGNORE_UNAUTHORIZED = String(config.ignoreUnauthorized);
+  // The system's own settings decide: a certificate file in the shell must
+  // not reach a system that does not verify, or one with its own caFile.
+  const trust = systemTrustFiles(config);
+  setOrDelete("DB2i_SERVER_CERT_FILE", trust.serverCertFile);
+  setOrDelete("DB2i_CA_FILE", trust.caFile);
   setOrDelete("DB2i_PASS", config.sshKey ? undefined : password);
   // A key in the shell must not turn a password system into an SSH one
   setOrDelete("DB2i_SSH_KEY", config.sshKey);

@@ -25,6 +25,7 @@ import {
   PoolConnectionConfig,
   PoolHealthStatus,
 } from "./baseConnectionPool.js";
+import { mapepireCaPem } from "../utils/mapepirePoolTls.js";
 
 /**
  * Multi-source connection manager
@@ -58,6 +59,7 @@ export class SourceManager extends BaseConnectionPool<string> {
       a.password !== b.password ||
       (a.port ?? DEFAULT_MAPEPIRE_PORT) !== (b.port ?? DEFAULT_MAPEPIRE_PORT) ||
       (a.ignoreUnauthorized ?? false) !== (b.ignoreUnauthorized ?? false) ||
+      (a.ca ?? "") !== (b.ca ?? "") ||
       !sshCredentialsEqual(a.ssh, b.ssh)
     ) {
       return false;
@@ -157,13 +159,40 @@ export class SourceManager extends BaseConnectionPool<string> {
           );
         }
 
+        const ignoreUnauthorized = sourceConfig["ignore-unauthorized"] ?? false;
+        // Per-source server-cert-file / ca-file only (no DB2i_*_FILE inherit):
+        // Node's ca replaces default roots, so a global env PEM would break
+        // other hosts. Omitted YAML ignore-unauthorized also does not inherit
+        // DB2i_IGNORE_UNAUTHORIZED.
+        const ca =
+          !ignoreUnauthorized && !sshCreds
+            ? mapepireCaPem({
+                ignoreUnauthorized,
+                paths: {
+                  serverCertFile: sourceConfig["server-cert-file"],
+                  caFile: sourceConfig["ca-file"],
+                },
+              })
+            : undefined;
+
+        if (ignoreUnauthorized && !sshCreds) {
+          logger.warning(
+            operationContext,
+            `TLS certificate verification is disabled for source '${sourceName}'. ` +
+              "ignore-unauthorized skips Mapepire certificate checks. " +
+              "Set ignore-unauthorized: false with ca-file / server-cert-file, " +
+              "or use a certificate Node.js trusts.",
+          );
+        }
+
         // Convert YAML source to pool connection config
         const poolConfig: PoolConnectionConfig = {
           host: sourceConfig.host,
           user: sourceConfig.user,
           password: sshCreds ? "" : (sourceConfig.password ?? ""),
           port: sourceConfig.port,
-          ignoreUnauthorized: sourceConfig["ignore-unauthorized"],
+          ignoreUnauthorized,
+          ...(ca ? { ca } : {}),
           ...(mergedJdbc && Object.keys(mergedJdbc).length > 0
             ? { jdbcOptions: mergedJdbc }
             : {}),
