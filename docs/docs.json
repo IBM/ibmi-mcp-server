@@ -19,7 +19,6 @@
             "pages": [
               "index",
               "quickstart",
-              "test-with-mcpjam",
               "setup-mapepire"
             ]
           },
@@ -65,7 +64,8 @@
               },
               "sql-tools/parameter-guide",
               "sql-tools/output-formats",
-              "sql-tools/using-default-tools"
+              "sql-tools/using-default-tools",
+              "test-with-mcpjam"
             ]
           }
         ]
