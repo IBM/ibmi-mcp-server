@@ -13,7 +13,7 @@
     - [3. Set Configuration Path](#3-set-configuration-path)
     - [4. Run the Server](#4-run-the-server)
     - [5. Verify Server is Running](#5-verify-server-is-running)
-    - [6. Test with Python Client (Optional)](#6-test-with-python-client-optional)
+    - [6. Test with MCPJam](#6-test-with-mcpjam)
   - [🎯 What's Next?](#-whats-next)
   - [CLI Reference](#cli-reference)
     - [Basic Usage](#basic-usage)
@@ -26,9 +26,6 @@
     - [Sources](#sources)
     - [Tools](#tools)
     - [Toolsets](#toolsets)
-  - [🤖 IBM i Agents](#-ibm-i-agents)
-    - [Key Features](#key-features)
-    - [Getting Started](#getting-started)
   - [⚙️ Configuration](#️-configuration)
     - [General Authentication](#general-authentication)
     - [OAuth Authentication](#oauth-authentication)
@@ -251,26 +248,15 @@ curl -X POST http://localhost:3010/mcp \
   -d '{"jsonrpc":"2.0","method":"tools/list","params":{},"id":1}'
 ```
 
-### 6. Test with Python Client (Optional)
+### 6. Test with MCPJam
 
-Install and run the example Python client:
+With the server running, start [MCPJam Inspector](https://docs.mcpjam.com) to run the tools from your browser:
 
 ```bash
-# Navigate to client directory
-cd client/
-
-# Install dependencies with uv
-uv sync
-
-# List available tools
-uv run mcp_client.py
-
-# Run agent with LLM (requires API key)
-export OPENAI_API_KEY=your-api-key
-uv run agent.py -p "What is my system status?"
+npx -y @mcpjam/inspector@latest
 ```
 
-> **📖 Client Documentation:** See [client/README.md](../../client/README.md) for detailed setup instructions.
+In MCPJam, add a server of type **HTTP** with the URL `http://localhost:3010/mcp`, then open **Inspect** → **Tools**. The [MCPJam guide](https://ibm-d95bab6e.mintlify.app/test-with-mcpjam) has the full steps.
 
 > [!TIP]
 > **Explore More SQL Tools:** The `tools/` directory contains many ready-to-use SQL tool configurations for common IBM i tasks. Browse the collection and customize them for your needs. See the [Tools Guide](../../tools/README.md) for more details.
@@ -283,11 +269,10 @@ Choose your path based on what you want to accomplish:
 
 | Path | Guide | Description |
 |------|-------|-------------|
-| **MCP Client Integration** | [Installing in MCP Clients](#-installing-in-mcp-clients) | Connect to Claude Desktop, VSCode, Cursor, and other MCP clients |
+| **MCP Client Integration** | [Installing in MCP Clients](#-installing-in-mcp-clients) | Connect to IBM Bob, Claude Desktop, VSCode, Cursor, and other MCP clients |
 | **Custom SQL Tools** | [SQL Tool Configuration](#-sql-tool-configuration) | Create YAML-based SQL tools for your IBM i use cases |
 | **Server Configuration** | [Configuration Guide](#️-configuration) | Explore authentication, transport modes, and environment variables |
 | **Production Deployment** | [Deployment Options](../../deployment/README.md) | Deploy with Docker, Podman, or OpenShift |
-| **AI Agent Development** | [IBM i Agents](#-ibm-i-agents) | Build custom AI agents that interact with IBM i systems |
 | **Development & Contributing** | [Running the Server (Development)](#️-running-the-server-development) | Build from source, run tests, and contribute |
 
 ---
@@ -1093,87 +1078,38 @@ Cline supports MCP servers through both the marketplace and manual configuration
 </details>
 
 <details>
-<summary><strong>Python Clients (Agno, Official MCP SDK)</strong></summary>
+<summary><strong>Python (Official MCP SDK) and Agent Frameworks</strong></summary>
 
-#### Remote (HTTP) with Agno
-
-```python
-import asyncio
-import os
-from agno.agent import Agent
-from agno.tools.mcp import MCPTools, StreamableHTTPClientParams
-
-# Get access token from environment
-token = os.environ.get('IBMI_MCP_ACCESS_TOKEN')
-if not token:
-    raise ValueError("IBMI_MCP_ACCESS_TOKEN not set")
-
-url = "http://localhost:3010/mcp"
-server_params = StreamableHTTPClientParams(
-    url=url,
-    headers={"Authorization": f"Bearer {token}"}
-)
-
-async def main():
-    async with MCPTools(
-        url=url,
-        server_params=server_params,
-        transport="streamable-http"
-    ) as tools:
-        # List available tools
-        result = await tools.session.list_tools()
-        print(f"Available tools: {[t.name for t in result.tools]}")
-
-        # Create agent
-        agent = Agent(
-            model="openai:gpt-4o",  # or your preferred model
-            tools=[tools],
-            name="ibmi-agent",
-            show_tool_calls=True
-        )
-
-        # Run query
-        await agent.aprint_response("What is the system status?")
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
-
-#### Remote (HTTP) with Official MCP SDK
+[`client/mcp_client.py`](../../client/mcp_client.py) lists the server's tools and calls one over HTTP. From the repository root, run it with `uv run client/mcp_client.py`:
 
 ```python
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["mcp>=2,<3"]
+# ///
 import asyncio
-import os
-from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+import sys
+
+from mcp import Client
+
+URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:3010/mcp"
+
 
 async def main():
-    token = os.environ.get('IBMI_MCP_ACCESS_TOKEN')
-    if not token:
-        raise ValueError("IBMI_MCP_ACCESS_TOKEN not set")
+    async with Client(URL) as client:
+        for tool in (await client.list_tools()).tools:
+            print(f"{tool.name}: {tool.description}")
 
-    headers = {"Authorization": f"Bearer {token}"}
+        result = await client.call_tool("system_activity", {})
+        print(result.content[0].text)
 
-    async with streamablehttp_client(
-        "http://localhost:3010/mcp",
-        headers=headers
-    ) as (read_stream, write_stream, _):
-        async with ClientSession(read_stream, write_stream) as session:
-            await session.initialize()
 
-            # List tools
-            tools = await session.list_tools()
-            print(f"Tools: {[t.name for t in tools.tools]}")
-
-            # Execute a tool
-            result = await session.call_tool("system_status", {})
-            print(result)
-
-if __name__ == "__main__":
-    asyncio.run(main())
+asyncio.run(main())
 ```
 
-> 📖 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | [Agno Framework](https://github.com/agno-agi/agno)
+Any agent framework that supports MCP can connect to the same URL.
+
+> 📖 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)
 
 </details>
 
@@ -1303,23 +1239,6 @@ What the loader enforces:
 > **Advanced Tool Configuration:** For detailed documentation on creating custom SQL tools, parameter validation, advanced queries, and more, see [tools/README.md](../../tools/README.md).
 
 ---
-
-## 🤖 IBM i Agents
-
-IBM i Agents are specialized components designed to interact with the IBM i system, providing capabilities such as monitoring, management, and automation.
-
-### Key Features
-- **Integration with IBM i:** Seamless integration with IBM i system APIs and tools.
-- **Modular Architecture:** Easily extendable and customizable to fit specific use cases.
-- **Real-time Monitoring:** Continuous monitoring of system performance and health.
-
-### Getting Started
-
-Navigate to the `agents` directory and follow the setup instructions in the [README](../../agents/README.md). This includes details on configuration, running agents, and examples. Most agent examples require the MCP server to be running in HTTP mode. Read the docs for each agent example for details.
-
-  
-
-
 
 ## ⚙️ Configuration
 
@@ -2468,6 +2387,9 @@ npm run start:http -- --help
 ```
 
 ## 🕵️‍♂️ MCP Inspector
+
+> [!TIP]
+> To test the server or the SQL tools you write, start with [MCPJam](https://ibm-d95bab6e.mintlify.app/test-with-mcpjam). MCP Inspector is an alternative.
 
 The MCP Inspector is a tool for exploring and debugging the MCP server's capabilities. It provides a user-friendly interface for interacting with the server, viewing available tools, and testing queries.
 
