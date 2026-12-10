@@ -2,6 +2,10 @@
 
 Changes to `@ibm/ibmi-cli`. The CLI is versioned separately from the MCP server, and each release is tagged `cli-v<version>`. Releases from before the split, when one version covered both packages, are in the [repository changelog](../../CHANGELOG.md).
 
+## [0.7.0](https://github.com/IBM/ibmi-mcp-server/compare/cli-v0.7.0-beta.0...cli-v0.7.0) (2026-12-10)
+
+The first 0.7 release for everyone. Its code is the same as 0.7.0-beta.0; only the documentation changed. The [release notes](https://github.com/IBM/ibmi-mcp-server/releases/tag/cli-v0.7.0) cover everything since 0.6.2, including the breaking changes.
+
 ## [0.7.0-beta.0](https://github.com/IBM/ibmi-mcp-server/compare/v0.7.0-alpha.0...cli-v0.7.0-beta.0) (2026-12-10)
 
 ### ⚠ BREAKING CHANGES

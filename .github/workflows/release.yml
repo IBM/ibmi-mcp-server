@@ -306,7 +306,8 @@ jobs:
             fi
 
             local FLAGS=(--latest=false)
-            if [ "$pre" = "true" ]; then
+            if [ "$pre" = "true" ] || [[ "${tag#*v}" == 0.* ]]; then
+              # GitHub marks every release before 1.0.0 as a pre-release.
               FLAGS=(--prerelease --latest=false)
             elif [ "$pkg" = "server" ]; then
               FLAGS=(--latest)
