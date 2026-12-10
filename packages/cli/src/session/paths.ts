@@ -97,6 +97,19 @@ export function sessionTechnique(config: SystemConfig): "tcp" | "cli" {
   );
 }
 
+/** `MCP_POOL_QUERY_TIMEOUT_MS` from the shell, read when the CLI starts. */
+const SHELL_QUERY_TIMEOUT_MS =
+  process.env.MCP_POOL_QUERY_TIMEOUT_MS || undefined;
+
+/**
+ * The query timeout of a system in milliseconds, as the value of
+ * `MCP_POOL_QUERY_TIMEOUT_MS`. A value set in the shell wins over the
+ * system's `timeout` (seconds).
+ */
+export function queryTimeoutMs(config: SystemConfig): string {
+  return SHELL_QUERY_TIMEOUT_MS ?? String(config.timeout * 1000);
+}
+
 /**
  * A random secret of this OS user, in `~/.ibmi/run/secret` (mode 0600),
  * made on first use. Two commands that make it at once keep the first one.
@@ -186,7 +199,7 @@ function settingsDigest(
         // Read by the session host when a statement runs
         process.env.IBMI_PAGINATION_MAX_ROWS ?? null,
         process.env.IBMI_PAGINATION_DEFAULT_PAGE_SIZE ?? null,
-        process.env.MCP_POOL_QUERY_TIMEOUT_MS ?? null,
+        queryTimeoutMs(config),
         process.env.IBMI_SESSION_POOL_SIZE ?? null,
       ]),
     )

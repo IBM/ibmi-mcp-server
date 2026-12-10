@@ -793,6 +793,9 @@ export interface Db2iSshConfig {
   technique: "tcp" | "cli";
 }
 
+/** Set by assigning `config.poolTimeouts.queryTimeoutMs`. */
+let queryTimeoutOverride: number | undefined;
+
 export const config = {
   mcpServerName: env.MCP_SERVER_NAME || pkg.name,
   mcpServerVersion: env.MCP_SERVER_VERSION || pkg.version,
@@ -1024,7 +1027,22 @@ export const config = {
   /** Connection pool timeout configuration. From `MCP_POOL_*` environment variables. */
   poolTimeouts: {
     idleTimeoutMs: env.MCP_POOL_IDLE_TIMEOUT_MS,
-    queryTimeoutMs: env.MCP_POOL_QUERY_TIMEOUT_MS,
+    /**
+     * Read from `MCP_POOL_QUERY_TIMEOUT_MS` at each use, because the CLI sets
+     * it per system after this module has been imported. An invalid value
+     * keeps the one read at startup. Assigning a number overrides the
+     * environment (tests do this).
+     */
+    get queryTimeoutMs(): number {
+      if (queryTimeoutOverride !== undefined) return queryTimeoutOverride;
+      const parsed = EnvSchema.shape.MCP_POOL_QUERY_TIMEOUT_MS.safeParse(
+        process.env.MCP_POOL_QUERY_TIMEOUT_MS,
+      );
+      return parsed.success ? parsed.data : env.MCP_POOL_QUERY_TIMEOUT_MS;
+    },
+    set queryTimeoutMs(ms: number) {
+      queryTimeoutOverride = ms;
+    },
   },
 
   /** Pagination configuration for SQL tool fetches. From `IBMI_PAGINATION_*` environment variables. */
