@@ -26,7 +26,8 @@ toolsets:       # toolset_name -> { title, description, tools: [tool_name, ...] 
 | `ssh-key` | one credential | Path to a private key (`~/` is expanded). Connects over SSH instead, with key authentication only; `password` is not used |
 | `ssh-host-key-sha256` | | Host key fingerprint of this host (`SHA256:<base64>` from `ssh-keygen -lf`). Recommended with `ssh-key` |
 | `port` | | Mapepire port, default 8076. Not used over SSH |
-| `ignore-unauthorized` | | `true` for self-signed certificates. Not used over SSH |
+| `server-cert-file`, `ca-file` | | PEM file that the certificate is verified against: the certificate itself, or its CA. For self-signed certificates. Not used over SSH |
+| `ignore-unauthorized` | | Default `false`. `true` skips certificate verification (test systems only). Not used over SSH |
 | `jdbc-options` | | e.g. `libraries: [MYLIB, QGPL]`, `naming: system` |
 
 A source needs a credential: `password`, or an SSH key. `DB2i_SSH_KEY` in the environment gives every
@@ -58,7 +59,7 @@ and so does the server when it loads the file.
 | `description` | yes | LLM-facing: what it returns, when to use it |
 | `statement` | yes | SQL with `:param` placeholders. Must not be blank |
 | `parameters` | | See below |
-| `security.readOnly` | | Default `true`. Non-`SELECT/WITH/VALUES` (including `CALL`) needs `false` |
+| `security.readOnly` | | Default `true`. Anything other than `SELECT`/`WITH` (including `CALL` and `VALUES`) needs `false` |
 | `security.maxQueryLength`, `security.forbiddenKeywords` | | Extra guardrails |
 | `annotations` | | `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`, `domain`, `category` |
 | `responseFormat` | | `json` (default) or `markdown` |
@@ -86,7 +87,7 @@ enabled built-in tool (`describe_sql_object`, `execute_sql`, `list_schemas`, `li
 | `pattern` | string | Regex, e.g. `^[A-Z0-9$#@_]{1,10}$` for an object name |
 | `min`, `max` | integer/float | Inclusive bounds |
 | `minLength`, `maxLength` | string/array | Length or item-count bounds |
-| `itemType` | array | Required for arrays: `string`, `integer`, `float`, `boolean` |
+| `itemType` | array | `string` (default), `integer`, `float`, `boolean` |
 
 ### Binding behavior (verified against the server)
 

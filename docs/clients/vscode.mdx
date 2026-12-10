@@ -358,7 +358,7 @@ Share MCP configuration with your team via `.vscode/mcp.json`:
     "ibmiMcp": {
       "type": "stdio",
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "${workspaceFolder}/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "${workspaceFolder}/tools"],
       "env": {
         "DB2i_HOST": "${input:db2iHost}",
         "DB2i_USER": "${input:db2iUser}",
@@ -381,7 +381,7 @@ Configure dev and prod servers:
     "ibmi-dev": {
       "type": "stdio",
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/path/to/dev-tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/path/to/dev-tools"],
       "env": {
         "DB2i_HOST": "dev-ibmi.company.com",
         "DB2i_USER": "${input:devUser}",
@@ -411,9 +411,9 @@ Load specific toolsets for different workflows:
       "type": "stdio",
       "command": "npx",
       "args": [
-        "@ibm/ibmi-mcp-server@latest", "-y",
+        "-y", "@ibm/ibmi-mcp-server@latest",
         "--tools", "/path/to/tools",
-        "--toolsets", "performance,monitoring"
+        "--toolsets", "performance"
       ],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",

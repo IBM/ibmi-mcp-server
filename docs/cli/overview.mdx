@@ -5,6 +5,10 @@ description: "A lightweight command-line interface for querying, exploring, and 
 
 The `ibmi` CLI lets you interact with IBM i systems without starting the MCP server. Run SQL queries, explore schemas, execute YAML-defined tools, and manage multiple system connections — all from your terminal.
 
+<Note>
+These pages describe version 0.7.0. Until it is released as stable, install `@ibm/ibmi-cli@next`.
+</Note>
+
 ---
 
 ## Why Use the CLI?
@@ -29,7 +33,7 @@ The `ibmi` CLI lets you interact with IBM i systems without starting the MCP ser
 ## Quick Example
 
 ```bash
-# Add a system connection
+# Add a system connection (a self-signed certificate also needs --ca-file)
 ibmi system add dev --host myhost.com --user MYUSER --password '${DB2i_PASS}'
 
 # Run a query
@@ -77,14 +81,14 @@ graph LR
 
 <Tabs>
   <Tab title="NPM Package (Recommended)">
-    The CLI ships with the `@ibm/ibmi-mcp-server` package:
+    The CLI is the `@ibm/ibmi-cli` package:
 
     ```bash
     # Run directly with npx
-    npx -y @ibm/ibmi-mcp-server@latest ibmi --help
+    npx -y @ibm/ibmi-cli@latest --help
 
     # Or install globally
-    npm install -g @ibm/ibmi-mcp-server
+    npm install -g @ibm/ibmi-cli
     ibmi --help
     ```
   </Tab>

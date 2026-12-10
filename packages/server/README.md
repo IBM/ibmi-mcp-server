@@ -91,7 +91,9 @@ TOOLS_YAML_PATH=./tools
 EOF
 ```
 
-> **📖 Configuration Guide:** See the complete [Configuration](#⚙️-configuration) section for all available settings.
+> **📖 Configuration Guide:** See the complete [Configuration](#️-configuration) section for all available settings.
+
+> **Mapepire's certificate:** The server verifies the certificate that Mapepire presents, so a self-signed one needs one more setting. Add `ca-file` or `server-cert-file` with the path of a PEM file to the source in step 2, or `ignore-unauthorized: true` on a test system. For the built-in tools, set `DB2i_CA_FILE`, `DB2i_SERVER_CERT_FILE` or `DB2i_IGNORE_UNAUTHORIZED=true` in `.env`.
 
 ### 2. Create a Simple SQL Tool
 
@@ -369,7 +371,7 @@ npx -y @ibm/ibmi-mcp-server@latest --help
 
 ### Remote Server Setup
 
-For a remote server shared by several users, use **OAuth** (`MCP_AUTH_MODE=oauth`). It has two flavours, selected by `OAUTH_ISSUER_URL`:
+For a remote server shared by several users, use **OAuth** (`MCP_AUTH_MODE=oauth`). It has two flavours, selected by `OAUTH_ISSUER_URL`. This setup needs 0.7.0 or later; until 0.7.0 is stable, use `@next`.
 
 - **Unset: built-in IBM i sign-on (recommended).** The server is its own authorization server. Users sign on with their IBM i user profile at a page it serves, and SQL runs as that user. See [Built-in IBM i Sign-On](#built-in-ibm-i-sign-on).
 - **Set: external authorization server.** The server verifies access tokens issued by your identity provider; it does not issue tokens itself. All SQL runs as the `DB2i_USER` service account; the token only identifies the caller. See [OAuth Authentication](#oauth-authentication).
@@ -409,6 +411,9 @@ IBM i HTTP token authentication is deprecated and will be removed in a future ma
    # Ensure your .env has these settings:
    MCP_AUTH_MODE=ibmi
    IBMI_HTTP_AUTH_ENABLED=true
+   IBMI_AUTH_KEY_ID=development
+   IBMI_AUTH_PRIVATE_KEY_PATH=secrets/private.pem
+   IBMI_AUTH_PUBLIC_KEY_PATH=secrets/public.pem
    IBMI_AUTH_ALLOW_HTTP=true  # For development only!
 
    npm run start:http
@@ -494,7 +499,7 @@ claude mcp add ibmi-mcp \
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -544,7 +549,7 @@ Claude Code supports environment variable expansion in `.mcp.json` files, allowi
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "${IBMI_TOOLS_PATH}"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "${IBMI_TOOLS_PATH}"],
       "env": {
         "DB2i_HOST": "${DB2i_HOST}",
         "DB2i_USER": "${DB2i_USER}",
@@ -592,7 +597,7 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) o
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -647,7 +652,7 @@ code --add-mcp '{
   "name": "ibmiMcp",
   "type": "stdio",
   "command": "npx",
-  "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+  "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
   "env": {
     "DB2i_HOST": "your-ibmi-host.com",
     "DB2i_USER": "your-username",
@@ -664,7 +669,7 @@ code --add-mcp '{
     "ibmiMcp": {
       "type": "stdio",
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -734,7 +739,7 @@ VSCode supports input variables to avoid hardcoding sensitive credentials:
     "ibmiMcp": {
       "type": "stdio",
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "${input:db2iHost}",
         "DB2i_USER": "${input:db2iUser}",
@@ -770,7 +775,7 @@ Add to Cursor settings or `.cursor/mcp.json`:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -814,7 +819,7 @@ Add to Windsurf configuration:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -858,7 +863,7 @@ Configure in Roo Code settings:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -900,7 +905,7 @@ Configure in Roo Code settings:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -948,7 +953,7 @@ Add local MCP servers using "type": "local" within the MCP object. Multiple MCP 
     "ibmi-mcp": {
       "type": "local",
       "enabled": true,
-      "command": ["npx", "@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "command": ["npx", "-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "environment": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -1000,7 +1005,7 @@ Configure in Gemini CLI settings:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -1054,7 +1059,7 @@ Cline supports MCP servers through both the marketplace and manual configuration
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -1255,6 +1260,15 @@ sources:
 > [!NOTE]
 > Set `DB2i_HOST`, `DB2i_USER`, and `DB2i_PASS` in the server `.env` file (or reference them in YAML as `${DB2i_*}`). **`DB2i_PORT`** applies to the singleton pool (built-in tools) and to YAML sources that use `port: ${DB2i_PORT}`; the example above uses literal `port: 8076`, so changing `.env` alone does not retarget YAML tools unless you switch to `${DB2i_PORT}`. Use hostname-only values for `DB2i_HOST` — do not embed `:port` in the host. See [Configuration](#️-configuration) for all available settings.
 
+A source also accepts these optional keys:
+
+| Key | Description |
+|-----|-------------|
+| `ca-file`, `server-cert-file` | Path of a PEM file that Mapepire's certificate is verified against: the CA that issued it, or the certificate itself. The host name is checked in both cases. A source does not use `DB2i_CA_FILE` or `DB2i_SERVER_CERT_FILE`. |
+| `ignore-unauthorized` | `true` turns off certificate verification; use it on test systems only. The default is `false`, and a source does not use `DB2i_IGNORE_UNAUTHORIZED`. |
+| `ssh-key`, `ssh-host-key-sha256` | Private key file and expected host key fingerprint for [connecting over SSH](https://github.com/IBM/ibmi-mcp-server/blob/main/docs/configuration.mdx#ssh-transport). A source with `ssh-key` needs no `password`. |
+| `jdbc-options` | JDBC options for the connection. `DB2i_JDBC_OPTIONS` overrides them. |
+
 ### Tools
 
 The tools section of your `tools.yaml` defines the actions your agent can take: what kind of tool it is, which source(s) it affects, what parameters it uses, etc.
@@ -1381,7 +1395,7 @@ Configuration for HTTP transport mode, including network settings and CORS. The 
 | `MCP_ALLOWED_HOSTS` | Comma-separated `Host` header allowlist (extends the always-allowed loopback set); `*` disables Host checking only, not Origin checking | None (loopback only) | No |
 | `MCP_ALLOW_UNAUTHENTICATED_HTTP` | Explicitly permit unauthenticated HTTP on a non-loopback bind with IBM i credentials present | `false` | No |
 | `MCP_TRUSTED_PROXIES` | Comma-separated IP addresses or CIDR ranges of the reverse proxies in front of the server. `X-Forwarded-For` and `X-Forwarded-Proto` are believed only from those peers; the client address is the right-most `X-Forwarded-For` hop that is not in the list. Without it those headers are ignored | (none) | No |
-| `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` | PEM certificate and private key. With both set the server listens with HTTPS, in every auth mode | (none) | No |
+| `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` | PEM certificate and private key. With both set the server listens with HTTPS, in every auth mode. This needs 0.7.0 or later; until 0.7.0 is stable, use `@next` | (none) | No |
 
 **Examples:**
 ```bash
@@ -1445,7 +1459,7 @@ Controls automatic cleanup of idle Mapepire connection pools and query execution
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
 | `MCP_POOL_IDLE_TIMEOUT_MS` | Idle timeout for connection pools (ms). Pools closed after inactivity; a pool with a statement in flight is never closed as idle. Fresh connections established automatically on next request. Set to `0` to disable. | `300000` (5 min) | No |
-| `MCP_POOL_QUERY_TIMEOUT_MS` | Query execution timeout (ms). Applies to the execute call and to every page of a paginated fetch. Pool re-initialized on next request after timeout. Set to `0` to disable. | `30000` (30s) | No |
+| `MCP_POOL_QUERY_TIMEOUT_MS` | Query execution timeout (ms). Applies to the execute call and to every page of a paginated fetch. A timeout closes the connection that ran the statement, or the whole pool (see below). Set to `0` to disable. | `30000` (30s) | No |
 
 **Examples:**
 ```bash
@@ -1462,11 +1476,18 @@ MCP_POOL_IDLE_TIMEOUT_MS=0
 MCP_POOL_QUERY_TIMEOUT_MS=0
 ```
 
-> **How it works:** The idle timer checks pools at an interval of `max(10s, timeout/2)`. When a pool exceeds the idle timeout, it is closed — the next query triggers transparent re-initialization via the existing lazy-init path. On a query timeout, the pool is marked unhealthy (`/healthz` reports `degraded`) and closed for re-initialization; other statements running on it fail at once with `Request cancelled: connection pool '<id>' was closed while the statement was running`. Such a statement had already been sent to IBM i and may or may not have completed, so check before running it again.
+> **How it works:** The idle timer checks pools at an interval of `max(10s, timeout/2)`. When a pool exceeds the idle timeout, it is closed — the next query triggers transparent re-initialization via the existing lazy-init path. On a query timeout, the server closes the connection that ran the statement. If no other connection of the pool has answered in the meantime, it marks the pool unhealthy (`/healthz` reports `degraded`) and closes all of it for re-initialization. Other statements running on a closed connection fail at once with `Request cancelled: ... was closed while the statement was running`. Such a statement had already been sent to IBM i and may or may not have completed, so check before running it again.
 >
-> **Lost connections:** when a pool has no usable connection left (IBM i IPL, Mapepire restart, network reset), it is re-initialized once and the statement runs.
+> **Lost connections:** when a pool has no usable connection left (IBM i IPL, Mapepire restart, network reset), it is re-initialized once and the statement runs. When only the IBM i job behind a connection has ended (for example with `ENDJOB`), the refused statement is run once more on a new connection.
 >
 > **Rejected sign-on:** after IBM i rejects the user or password, no new sign-on with those credentials is attempted for 60 seconds, so that repeated tool calls do not disable the user profile. Other initialization failures are retried after 5 seconds.
+
+**Pagination:** these settings apply to `execute_sql` and to YAML tools with `fetchAllRows: true`.
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `IBMI_PAGINATION_DEFAULT_PAGE_SIZE` | Rows fetched at a time by a tool that sets no page size of its own | `1000` | No |
+| `IBMI_PAGINATION_MAX_ROWS` | Number of rows at which a tool stops fetching and marks the result as truncated | `30000` | No |
 
 </details>
 
@@ -1512,7 +1533,7 @@ Full guide: [docs/server-config/oauth.mdx](../../docs/server-config/oauth.mdx).
 
 ### Built-in IBM i Sign-On
 
-Used when `MCP_AUTH_MODE=oauth` and `OAUTH_ISSUER_URL` is **not** set. The server is then its own OAuth 2.1 authorization server: a client is sent to a sign-in page this server serves, the user types an IBM i user profile and password there, and every tool (built-in and YAML) runs its SQL on a Mapepire connection signed on as that user. There is no service account in this mode.
+Used when `MCP_AUTH_MODE=oauth` and `OAUTH_ISSUER_URL` is **not** set. The server is then its own OAuth 2.1 authorization server: a client is sent to a sign-in page this server serves, the user types an IBM i user profile and password there, and every tool (built-in and YAML) runs its SQL on a Mapepire connection signed on as that user. There is no service account in this mode. It needs 0.7.0 or later; until 0.7.0 is stable, use `@next`.
 
 ```bash
 MCP_TRANSPORT_TYPE=http
@@ -1559,7 +1580,7 @@ The server refuses to start in this mode with the stdio transport; with `DB2i_PA
 
 Mapepire: the mode works with mapepire-server 2.x and was checked against 2.3.2 and the 2.4 and 2.5 sources. No version is enforced. Run 2.3.2 or later (earlier 2.x builds let any connected client read other connections' trace output), and do not start Mapepire with `-Dcodeserver.jdbc.autoconnect=true`: according to its source, 2.3.2 to 2.4.x then sign on a second time with the same wrong password when the socket closes.
 
-Limits of this version: no multi-factor (TOTP) sign-on; one server process (sign-ons are held in memory and not shared between instances); a statement that does not return within 120 seconds is abandoned and its connection closed, which is not known to stop the work on the IBM i; while a user is connected, the Mapepire server on the IBM i holds that user's password in its own memory. Which MCP clients complete this sign-on, and whether they answer the `connection closed` `401` by refreshing, has been tested with the MCP TypeScript SDK client only. Against a real IBM i system only the Mapepire sign-on exchange was checked by hand (mapepire-server 2.3.2: a `connect` with technique `tcp`, and the text of a wrong-password rejection); this server has not been run end to end against one.
+Limits of this version: no multi-factor (TOTP) sign-on; one server process (sign-ons are held in memory and not shared between instances); a statement that does not return within 120 seconds is abandoned and its connection closed, which is not known to stop the work on the IBM i; while a user is connected, the Mapepire server on the IBM i holds that user's password in its own memory. Which MCP clients complete this sign-on, and whether they answer the `connection closed` `401` by refreshing, has been tested with the MCP TypeScript SDK client only. The whole sign-on has been run against one IBM i system (IBM i 7.4 with mapepire-server 2.3.2).
 
 More limits: profiles that hold `*ALLOBJ` or `*SECADM` are refused unless `OAUTH_ALLOW_PRIVILEGED_PROFILES=true`; a profile name that starts with a digit cannot sign on; a password that contains `:`, `%`, `;` or `"`, begins with `*`, ends in `\`, begins or ends with a space or has a non-ASCII character cannot be used; statements of one sign-on run one at a time; BLOB values cannot be downloaded; headless agents cannot sign on.
 
@@ -1624,14 +1645,17 @@ Configuration for connecting to IBM i Db2 for i databases via Mapepire.
 | `DB2i_USER` | IBM i user profile for database connections | None | ✅ Yes (for SQL tools) |
 | `DB2i_PASS` | Password for IBM i user profile | None | ✅ Yes (for SQL tools), unless `DB2i_SSH_KEY` is set |
 | `DB2i_PORT` | Mapepire daemon/gateway port | `8076` | No (empty/unset also defaults to `8076`) |
-| `DB2i_IGNORE_UNAUTHORIZED` | Skip TLS certificate verification (for self-signed certs). Prefer `DB2i_SERVER_CERT_FILE` / `DB2i_CA_FILE` (pool: trust anchor + hostname check; built-in sign-on: `SERVER_CERT_FILE` is an exact pin) or a certificate Node.js trusts | `false` | No |
+| `DB2i_IGNORE_UNAUTHORIZED` | Skip TLS certificate verification (for self-signed certs). Prefer `DB2i_SERVER_CERT_FILE` / `DB2i_CA_FILE` or a certificate Node.js trusts. YAML sources use their own `ignore-unauthorized` instead. The server does not start when this is `true` and a certificate file is set | `false` | No |
+| `DB2i_SERVER_CERT_FILE` | PEM file with the certificate Mapepire presents. The host name is checked too, except with the built-in sign-on, which accepts exactly this certificate | None | No |
+| `DB2i_CA_FILE` | PEM file with the CA that issued Mapepire's certificate. The host name is checked | None | No |
+| `DB2i_JDBC_OPTIONS` | JDBC options as `key=value` pairs separated by semicolons, for example `naming=system;libraries=MYLIB,DEVDATA`. They override `jdbc-options` of YAML sources | None | No |
 
 **Connection Flow:**
 1. Server connects to Mapepire daemon/gateway at `DB2i_HOST:DB2i_PORT`
 2. Authenticates using `DB2i_USER` and `DB2i_PASS`
 3. Executes SQL tools through authenticated connection pool
 
-**SSH instead of the Mapepire daemon:** A connection uses SSH when it has an SSH key, and SSH authenticates with the key only (no password is sent). With no key set, nothing changes.
+**SSH instead of the Mapepire daemon:** A connection uses SSH when it has an SSH key, and SSH authenticates with the key only (no password is sent). SSH needs 0.7.0 or later; until 0.7.0 is stable, use `@next`. With no key set, nothing changes.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -1652,7 +1676,7 @@ DB2i_HOST=ibmi-dev.example.com
 DB2i_USER=DEVUSER
 DB2i_PASS=devpassword
 DB2i_PORT=8076
-DB2i_IGNORE_UNAUTHORIZED=false
+DB2i_CA_FILE=/path/to/mapepire-ca.crt
 
 # Production connection with verified SSL
 DB2i_HOST=ibmi-prod.example.com
@@ -1716,8 +1740,8 @@ TOOLS_YAML_PATH=tools/
 YAML_AUTO_RELOAD=true  # Hot reload on file changes
 
 # Load specific tools file
-TOOLS_YAML_PATH=tools/performance-tools.yaml
-SELECTED_TOOLSETS=monitoring,diagnostics
+TOOLS_YAML_PATH=tools/performance/performance.yaml
+SELECTED_TOOLSETS=performance
 
 # Advanced merging (multiple config sources)
 TOOLS_YAML_PATH=tools/
@@ -1733,10 +1757,10 @@ YAML_AUTO_RELOAD=false
 **CLI Override:**
 ```bash
 # Override TOOLS_YAML_PATH at runtime
-npx @ibm/ibmi-mcp-server --tools ./my-custom-tools
+npx -y @ibm/ibmi-mcp-server@latest --tools ./my-custom-tools
 
 # Load specific toolsets only
-npx @ibm/ibmi-mcp-server --toolsets performance,security
+npx -y @ibm/ibmi-mcp-server@latest --tools ./tools --toolsets performance,security_audit
 ```
 
 </details>
@@ -1915,12 +1939,12 @@ OTEL_ENABLED=true
 OTEL_SERVICE_NAME=ibmi-mcp-dev
 OTEL_LOG_LEVEL=DEBUG
 # Without a traces endpoint, each span is written to the server log
-# (combined.log) as a "Trace Span End" record at info level
+# (combined.N.log) as a "Trace Span End" record at info level
 
 # Production: export to Jaeger
 OTEL_ENABLED=true
 OTEL_SERVICE_NAME=ibmi-mcp-prod
-OTEL_SERVICE_VERSION=0.6.2
+OTEL_SERVICE_VERSION=0.7.0
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger:4318/v1/traces
 OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://jaeger:4318/v1/metrics
 OTEL_TRACES_SAMPLER_ARG=0.1  # Sample 10% of traces
@@ -2051,12 +2075,13 @@ The server now runs on the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`
 | Removed or changed | What to do |
 |--------------------|------------|
 | Node.js 20 | Node.js 22.17 or later is required (`engines.node` is `>=22.17`). The container image is built on `node:22-bookworm-slim`. |
+| Mapepire TLS certificate | Verified by default; earlier versions accepted any certificate. With a self-signed certificate, set `DB2i_CA_FILE` or `DB2i_SERVER_CERT_FILE`, and `ca-file` or `server-cert-file` on each YAML source, which does not use the environment settings. On a test system, `DB2i_IGNORE_UNAUTHORIZED=true` and `ignore-unauthorized: true` turn verification off. The server does not start when `DB2i_IGNORE_UNAUTHORIZED=true` is combined with a certificate file. |
 | Server command line | Checked strictly. An unknown option, an option without its value or a positional argument prints `Invalid arguments: <message>` and exits with code 1; unknown options used to be a warning. `--flag=value` is accepted. |
 | `MCP_LOG_LEVEL` | Only `debug`, `info`, `notice`, `warning`, `warn`, `error`, `crit`, `alert`, `emerg` (lowercase). Any other value (`fatal`, `trace`, `INFO`, ...) stops the server at startup; it used to be read as `info`. |
 | `.env` lookup | Only the file named by `MCP_SERVER_CONFIG`, otherwise `.env` in the working directory. `../.env` is no longer read. |
 | `MCP_HTTP_MAX_PORT_RETRIES`, `MCP_HTTP_PORT_RETRY_DELAY_MS` | Removed and ignored. A port that is in use is a startup error: `Port <port> on <host> is already in use. Stop the process using it, or set MCP_HTTP_PORT to a free port.` (exit code 1). The server no longer moves to the next port. |
 | Unknown `--toolsets` / `SELECTED_TOOLSETS` names | Stop startup: `Unknown toolsets requested: <names>. Available toolsets: <names>`. They used to be a logged warning. |
-| Log files | Only `combined.N.log` and `error.N.log` are written (renamed from `combined.log.N` and `error.log.N`), six of each across restarts. `info.log.N`, `warn.log.N` and `debug.log.N` are gone. Files with the old names are left in place; delete them by hand. `combined.log` now follows `MCP_LOG_LEVEL` instead of being fixed at `info`. The log directory is created on the first log record, not at startup. |
+| Log files | Only `combined.N.log` and `error.N.log` are written (renamed from `combined.log.N` and `error.log.N`), six of each across restarts. `info.log.N`, `warn.log.N` and `debug.log.N` are gone. Files with the old names are left in place; delete them by hand. `combined.N.log` now follows `MCP_LOG_LEVEL` instead of being fixed at `info`. The log directory is created on the first log record, not at startup. |
 | Unwritable `LOGS_DIR` | No longer stops the server (it used to with the stdio transport or `NODE_ENV=production`). The server prints `Warning: cannot write logs to LOGS_DIR '<path>' (<reason>). File logging is disabled; ...` once and logs to stderr. |
 | OpenTelemetry | The HTTP and pino instrumentations are removed; they never took effect in this build. Tool execution spans and spans for outgoing `fetch` calls remain. |
 
@@ -2095,7 +2120,7 @@ The server now runs on the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`
 | Error codes | An error keeps its specific JSON-RPC code through wrapping layers: for example, a query timeout is `-32004` and a lost or cancelled connection `-32000` (both were `-32010`), and YAML tool parameter or SQL validation failures are `-32007` (was `-32603`). |
 | Sign-on failure text | `IBM i sign-on failed: the system rejected the user or password. No new sign-on is attempted for N s, ...`, without the user name or driver text. During those 60 seconds the server does not contact IBM i with the same credentials. |
 | Built-in tool failures | A result with `success: false` is now returned with `isError: true`. Content and `structuredContent` are unchanged. |
-| `MCP_POOL_QUERY_TIMEOUT_MS` | Now also applies to every page of a paginated fetch. When one statement times out, the other statements on that pool fail at once and can be retried. |
+| `MCP_POOL_QUERY_TIMEOUT_MS` | Now also applies to every page of a paginated fetch. When one statement times out, only its connection is closed if other connections of the pool are answering; otherwise the whole pool is closed. Other statements cancelled this way may already have completed, so check before running them again. |
 | `@ibm/ibmi-mcp-server/services` | The `SourceHealth` type and the methods `IBMiConnectionPool.healthCheck()`, `IBMiConnectionPool.getStatus()`, `SourceManager.checkSourceHealth()`, `getAllSourcesHealth()`, `closeSource()` and `clearAllSources()` are removed. |
 
 **Container image**

@@ -29,7 +29,7 @@ description: "A practical introduction to the Model Context Protocol (MCP) for I
 
 **MCP lets AI agents access IBM i data while respecting your existing security model:**
 
-- ✅ **SQL runs as the authenticated user** - IBM i object authorities apply
+- ✅ **SQL runs as an IBM i profile** - Object authorities apply, for a service account or, with the built-in IBM i sign-on, for each signed-on user
 - ✅ **Audit trails maintained** - All operations logged with user context
 - ✅ **Data stays on IBM i** - No ETL pipelines or data copies required
 - ✅ **Standard tooling** - OpenTelemetry, structured logging, compliance-ready
@@ -101,6 +101,7 @@ MCP defines three main primitives. For IBM i, **tools** are most important:
 ```yaml
 tools:
   system_status:
+    source: ibmi-system
     description: "Get IBM i system performance metrics"
     statement: "SELECT * FROM qsys2.system_status_info"
 ```
@@ -114,8 +115,8 @@ This becomes a tool AI agents can discover and call automatically.
 Our implementation adds IBM i-specific features to the standard MCP protocol:
 
 - **YAML SQL Tools** - Define database operations in simple YAML (no coding required)
-- **OAuth 2.1 Authentication** - Remote deployments verify access tokens from your identity provider
-- **Authority Respect** - SQL runs as the configured IBM i profile, so IBM i authorities apply
+- **OAuth 2.1 Authentication** - People sign on with their IBM i profile, or the server verifies access tokens from your identity provider
+- **Authority Respect** - SQL runs as the signed-on user or the configured service account, so IBM i authorities apply
 - **Production Features** - OpenTelemetry, structured logging, audit trails
 
 <Note>

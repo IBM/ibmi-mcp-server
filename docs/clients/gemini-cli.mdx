@@ -37,7 +37,7 @@ Open `~/.gemini/settings.json` and add the following to the `mcpServers` object:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/absolute/path/to/tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
         "DB2i_USER": "your-username",
@@ -73,7 +73,7 @@ For a server running with `MCP_AUTH_MODE=oauth` (see [OAuth Authentication](/ser
 }
 ```
 
-If your version of Gemini CLI supports OAuth for remote MCP servers, it opens a browser sign-in on first use. If it does not, add an `Authorization: Bearer <token>` header with an access token from your identity provider. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
+If your version of Gemini CLI supports OAuth for remote MCP servers, it opens a browser sign-in on first use. If it does not, and the server uses an external authorization server, add an `Authorization: Bearer <token>` header with an access token from your identity provider. The built-in IBM i sign-on does not accept such a token. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
 
 ### With IBM i Tokens (Deprecated)
 
@@ -138,7 +138,7 @@ You can configure multiple MCP servers for different purposes:
   "mcpServers": {
     "ibmi-dev": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/path/to/dev-tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/path/to/dev-tools"],
       "env": {
         "DB2i_HOST": "dev-ibmi.company.com",
         "DB2i_USER": "devuser",
@@ -196,9 +196,9 @@ Load specific toolsets for focused workflows:
     "ibmi-performance": {
       "command": "npx",
       "args": [
-        "@ibm/ibmi-mcp-server@latest", "-y",
+        "-y", "@ibm/ibmi-mcp-server@latest",
         "--tools", "/path/to/tools",
-        "--toolsets", "performance,monitoring"
+        "--toolsets", "performance"
       ],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",

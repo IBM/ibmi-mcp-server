@@ -272,14 +272,14 @@ podman-compose -f deployment/mcpgateway/docker-compose.yml up --build -d        
 After the containers are up and running, you can access the MCP Context Forge UI at **http://localhost:4444**
 
 **Login Credentials (demo):**
-- User: `admin`
+- User: `admin@example.com`
 - Password: `changeme`
 
 **Configure IBM i MCP Server:**
 
 1. Navigate to the **"Gateways/MCP Servers"** tab
 2. Add the IBM i MCP server endpoint:
-   - Endpoint: `http://ibmi-mcp-server:3010`
+   - Endpoint: `http://ibmi-mcp-server:3010/mcp`
 3. Click "Connect" to register the server
 
 **Managing Tools:**
@@ -306,7 +306,7 @@ Once connected, you can:
 
 ## OpenShift Deployment
 
-Deploy using Kustomize with source-to-image (S2I) builds for both IBM i MCP Server and MCP Context Forge Gateway.
+Deploy using Kustomize with Dockerfile builds on the cluster for both IBM i MCP Server and MCP Context Forge Gateway.
 
 **Full OpenShift Guide:** [`openshift/apps/openshift/README.md`](openshift/apps/openshift/README.md)
 
@@ -360,7 +360,7 @@ curl http://localhost:3010/healthz
 - Verify both containers are on the same network: `docker network inspect mcpgateway_mcpnet`
 - Check IBM i MCP Server is healthy: `docker inspect --format '{{.State.Health.Status}}' ibmi-mcp-server`
 - Verify `MCP_ALLOWED_HOSTS=ibmi-mcp-server` is set in `.env` (the gateway addresses the server by that name)
-- Review gateway logs: `docker logs gateway`
+- Review gateway logs: `docker-compose -f deployment/mcpgateway/docker-compose.yml logs gateway`
 
 **Database connection issues:**
 - Verify IBM i credentials in `.env`
@@ -402,7 +402,7 @@ See the [OpenShift README](openshift/apps/openshift/README.md#troubleshooting) f
 
 - **PostgreSQL:** Regular backups of gateway metadata
   ```bash
-  docker exec postgres pg_dump -U postgres mcp > backup.sql
+  docker-compose -f deployment/mcpgateway/docker-compose.yml exec -T postgres pg_dump -U postgres mcp > backup.sql
   ```
 - **Configuration:** Version control `.env` and YAML tool configs (excluding secrets)
 - **Secrets:** Backup RSA keypairs securely

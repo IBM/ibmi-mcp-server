@@ -13,7 +13,7 @@ Toolsets organize related tools into logical groups that can be discovered, filt
 
 Toolsets are named collections of tools that share a common purpose or domain. They enable:
 
-- **Selective loading** - Load only the tools you need
+- **Selective loading** - Load only the tools you need (the built-in `describe_sql_object` tool is always included)
 - **Logical organization** - Group related capabilities together
 - **Discoverability** - Help AI agents find relevant tools
 - **Deployment flexibility** - Deploy different toolsets to different environments
@@ -93,7 +93,7 @@ All toolsets must include these fields:
   <Tab title="toolset_name">
     **Unique identifier for the toolset**
 
-    The toolset name is the YAML key and must be unique across all toolsets in the configuration.
+    The toolset name is the YAML key and must be unique within a file. When several files define the same toolset, their tool lists are merged.
 
     **Naming conventions:**
     - Use lowercase with underscores: `performance_monitoring`
@@ -354,22 +354,30 @@ npx -y @ibm/ibmi-mcp-server@latest --list-toolsets --tools tools/my-tools.yaml
 
 **Output:**
 ```
-Available toolsets in tools/my-tools.yaml:
+📦 Available Toolsets
 
-performance_monitoring:
-  Title: Performance Monitoring
-  Description: Tools for monitoring IBM i system performance
-  Tools: system_status, active_job_info, memory_pools (3 tools)
+📁 Configuration: tools/my-tools.yaml
 
-security_audit:
-  Title: Security Audit
-  Description: Security analysis and compliance reporting
-  Tools: user_profile_audit, object_authority_check (2 tools)
+🌍 Global Tools (automatically added to all toolsets):
+   • describe_sql_object
 
-employee_information:
-  Title: Employee Information
-  Description: Employee data retrieval and analysis
-  Tools: get_employee_details, find_employees_by_department, search_employees (3 tools)
+Found 2 toolsets:
+
+🔧 performance_monitoring
+   Title: Performance Monitoring
+   Description: Tools for monitoring IBM i system performance
+   Tools: 4 tools (3 specific + 1 global)
+   Specific tools: system_status, active_job_info, memory_pools
+
+🔧 security_audit
+   Title: Security Audit
+   Description: Security analysis and compliance reporting
+   Tools: 3 tools (2 specific + 1 global)
+   Specific tools: user_profile_audit, object_authority_check
+
+💡 Usage examples:
+   npx @ibm/ibmi-mcp-server --tools tools/my-tools.yaml --toolsets performance_monitoring,security_audit
+   npm run start:http -- --tools tools/my-tools.yaml --toolsets performance_monitoring
 ```
 
 ---
@@ -452,6 +460,10 @@ tools:
   get_employee_details:
     # ... tool config
   find_employees_by_department:
+    # ... tool config
+  find_employees_by_job:
+    # ... tool config
+  search_employees:
     # ... tool config
   get_employee_projects:
     # ... tool config

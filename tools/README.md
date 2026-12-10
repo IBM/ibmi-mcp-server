@@ -21,7 +21,7 @@
     - [Best Practices for Parameter Descriptions](#best-practices-for-parameter-descriptions)
     - [Using Parameters in SQL Statements](#using-parameters-in-sql-statements)
     - [Complete Parameter Examples](#complete-parameter-examples)
-      - [Example 1: Recently Used Objects *(from object-statistics-dev.yaml)*](#example-1-recently-used-objects-from-object-statistics-devyaml)
+      - [Example 1: Recently Used Objects](#example-1-recently-used-objects)
       - [Example 2: Filtered Library Search](#example-2-filtered-library-search)
     - [Parameter Validation](#parameter-validation)
   - [Output Format Options](#output-format-options)
@@ -52,7 +52,7 @@
     - [Tool 3: Another String Enum (Job Titles)](#tool-3-another-string-enum-job-titles)
     - [Tool 4: Boolean Parameter](#tool-4-boolean-parameter)
     - [Tool 5: Integer Parameters with Optional Filtering](#tool-5-integer-parameters-with-optional-filtering)
-    - [Tool 6: Array Parameter (In Theory)](#tool-6-array-parameter-in-theory)
+    - [Tool 6: Array Parameter](#tool-6-array-parameter)
     - [Tool 7: Float Parameter](#tool-7-float-parameter)
     - [Tool 8: Pagination with Multiple Integer Parameters](#tool-8-pagination-with-multiple-integer-parameters)
     - [Toolset Organization](#toolset-organization)
@@ -77,12 +77,12 @@ This directory contains pre-built tool configurations organized by category:
 | Directory | Category | Description | Key Tools |
 |-----------|----------|-------------|-----------|
 | [**sample/**](sample/) | Sample Data | Demonstration tools using IBM i SAMPLE schema (employee, department, project data) | Employee lookup, department analysis, project management |
-| [**sys-admin/**](sys-admin/) | System Administration | High-level system service discovery and metadata exploration | Service catalogs, schema browsing, example queries |
-| [**security/**](security/) | Security Analysis | Library list security assessment and vulnerability detection | Library list configuration, authority checks, security analysis |
+| [**sys-admin/**](sys-admin/) | System Administration | High-level system service discovery and metadata exploration | Service catalogs, schema browsing, example queries, PTF group currency |
+| [**security/**](security/) | Security Analysis | Library list security assessment and vulnerability detection | Library list configuration, authority checks, files open to any user, impersonation risks |
 | [**performance/**](performance/) | Performance Monitoring | System performance metrics and resource utilization | System status, active jobs, memory pools, HTTP server stats |
-| [**developer/**](developer/) | Development Tools | Object statistics and dependency analysis for developers | Recently used objects, stale object detection, dependency tracking |
+| [**developer/**](developer/) | Development Tools | Object statistics and dependency analysis for developers | Recently used objects, stale object detection, dependency tracking, row sampling, table statistics |
 
-> **💡 Quick Start:** Use `--list-toolsets` to see all available toolsets. The files in this directory share one identical `ibmi-system` source definition, which the server merges. Listing needs no connection settings; to start the server with these files, `DB2i_HOST`, `DB2i_USER` and `DB2i_PASS` must be set, because the files reference them:
+> **💡 Quick Start:** Use `--list-toolsets` to see all available toolsets. Most files in this directory define the same `ibmi-system` source, which the server merges. Listing needs no connection settings; to start the server with these files, `DB2i_HOST`, `DB2i_USER` and `DB2i_PASS` must be set, because the files reference them:
 > ```bash
 > npx -y @ibm/ibmi-mcp-server@latest --list-toolsets --tools tools
 > ```
@@ -96,7 +96,9 @@ The `sources` section defines database connection details. Each source includes:
 - `user`: Database user
 - `password`: User password (Mapepire daemon)
 - `port`: Mapepire daemon port (default: 8076)
-- `ignore-unauthorized`: Whether to ignore SSL certificate errors
+- `server-cert-file`: Path to a PEM certificate to trust for this source, such as the Mapepire daemon's self-signed certificate
+- `ca-file`: Path to the PEM certificate of the CA that signed the daemon's certificate
+- `ignore-unauthorized`: Set to `true` to skip certificate verification (default: `false`, so a self-signed certificate needs `server-cert-file` or `ca-file`)
 - `ssh-key`: Path to an SSH private key. The source then connects over SSH instead of the Mapepire daemon, to its own `host` as its own `user`, and needs no `password`
 - `ssh-host-key-sha256`: Expected SSH host key fingerprint of the host (recommended with `ssh-key`)
 
@@ -135,10 +137,13 @@ Each tools requires:
 Optional fields:
 - `enabled`: Whether the tool should be registered (default: `true`)
 - `parameters`: Parameter definitions for dynamic SQL
-- `security`: Security configuration
+- `security`: Security configuration. A statement other than `SELECT` or `WITH` needs `security.readOnly: false`, or the file fails to load
 - `annotations`: Metadata for MCP clients
+- `metadata`: Extra metadata of your own
 - `domain`: Domain categorization
 - `category`: Category within domain
+- `responseFormat`, `tableFormat`, `maxDisplayRows`: How results are presented. See [Output Format Options](#output-format-options)
+- `rowsToFetch`, `fetchAllRows`: How many rows are fetched. See [Fetch-Row Controls](#fetch-row-controls-database-fetch-limits)
 
 Example:
 ```yaml
@@ -184,7 +189,7 @@ tools:
 - **Feature Flags**: Control tool availability without deleting configurations
 - **Debugging**: Disable problematic tools without removing their definitions
 
-**Note**: Disabled tools are completely skipped during parsing and will not be registered with the MCP server. They won't appear in tool listings or be available for execution.
+**Note**: Disabled tools are still checked when the file is loaded, but they are not registered with the MCP server. They won't appear in tool listings or be available for execution.
 
 ### Parameters
 
@@ -395,7 +400,7 @@ parameters:
 
 ### Array Parameters
 
-Array parameters accept lists of values and require an `itemType` to specify the type of elements in the array. They are **designed for SQL IN clauses** and automatically expand to multiple placeholders.
+Array parameters accept lists of values. `itemType` specifies the type of the elements and defaults to `string`. They are **designed for SQL IN clauses** and automatically expand to multiple placeholders.
 
 > **⚠️ IMPORTANT - Array Input Format**
 > Array parameters must be passed as **JSON arrays**, not as strings containing SQL syntax.
@@ -407,7 +412,7 @@ Array parameters accept lists of values and require an `itemType` to specify the
 > ❌ **Incorrect:** `{"project_ids": "MA2100,AD3100"}`
 
 **Available Constraints:**
-- `itemType`: **Required** - Type of array elements (`string`, `integer`, `float`, or `boolean`)
+- `itemType`: Type of array elements (`string`, `integer`, `float`, or `boolean`; default: `string`)
 - `minLength`: Minimum number of items
 - `maxLength`: Maximum number of items
 
@@ -482,8 +487,8 @@ statement: |
 | `minLength` | string, array | Minimum length/count | `minLength: 1` |
 | `maxLength` | string, array | Maximum length/count | `maxLength: 50` |
 | `pattern` | string | Regular expression validation | `pattern: "^[A-Z][A-Z0-9]*$"` |
-| `enum` | string, integer, float, boolean | Allowed values only | `enum: [INDEX, TABLE, VIEW]` |
-| `itemType` | array | Type of array elements (**required**) | `itemType: string` |
+| `enum` | string, integer, float | Allowed values only | `enum: [INDEX, TABLE, VIEW]` |
+| `itemType` | array | Type of array elements (default: `string`) | `itemType: string` |
 
 ---
 
@@ -534,10 +539,11 @@ statement: |
 **Handling Optional Parameters:**
 ```yaml
 statement: |
-  SELECT * FROM qsys2.library_info
-  WHERE (:name_filter IS NULL OR library_name LIKE :name_filter)
-    AND (:type_filter IS NULL OR library_type = :type_filter)
-  ORDER BY library_name
+  SELECT objname, objowner, objsize
+  FROM TABLE(qsys2.object_statistics('*ALLUSR', '*LIB')) x
+  WHERE (:name_filter IS NULL OR objname LIKE :name_filter)
+    AND (:owner_filter IS NULL OR objowner = :owner_filter)
+  ORDER BY objname
 ```
 
 **Binding rules:**
@@ -611,12 +617,12 @@ tools:
     source: ibmi-system
     description: Search for libraries with filtering options
     statement: |
-      SELECT library_name, library_type, library_size
-      FROM qsys2.library_info
-      WHERE (:name_pattern IS NULL OR library_name LIKE :name_pattern)
-        AND (:type_filter IS NULL OR library_type = :type_filter)
-        AND (:min_size IS NULL OR library_size >= :min_size)
-      ORDER BY library_name
+      SELECT objname, objowner, objsize
+      FROM TABLE(qsys2.object_statistics('*ALLUSR', '*LIB')) x
+      WHERE (:name_pattern IS NULL OR objname LIKE :name_pattern)
+        AND (:owner_filter IS NULL OR objowner = :owner_filter)
+        AND (:min_size IS NULL OR objsize >= :min_size)
+      ORDER BY objname
       FETCH FIRST :max_rows ROWS ONLY
     parameters:
       - name: name_pattern
@@ -626,11 +632,11 @@ tools:
         pattern: "^[A-Z0-9%_*]+$"
         maxLength: 10
 
-      - name: type_filter
+      - name: owner_filter
         type: string
-        description: "Filter by library type"
+        description: "User profile that owns the library"
         required: false
-        enum: ["PROD", "TEST"]
+        maxLength: 10
 
       - name: min_size
         type: integer
@@ -659,11 +665,13 @@ All parameters are validated before SQL execution:
 4. **Required Check**: Required parameters must be provided (unless they have defaults)
 
 **Validation Errors:**
-- Invalid type: `Expected integer, got string`
-- Out of range: `Value 150 exceeds maximum of 120`
+
+Each message starts with `Input validation error: Invalid arguments for tool <tool>: <parameter>: `, followed by the reason:
+- Invalid type: `Invalid input: expected number, received string`
+- Out of range: `Value must be <= 120`
 - Pattern mismatch: `Value does not match pattern: ^[A-Z][A-Z0-9]*$`
-- Enum violation: `Value 'INVALID' must be one of: 'INDEX', 'TABLE', 'VIEW'`
-- Missing required: `Required parameter 'library_name' not provided`
+- Enum violation: `Invalid option: expected one of "INDEX"|"TABLE"|"VIEW"`
+- Missing required: `Invalid input: expected string, received undefined`
 
 ---
 
@@ -678,25 +686,23 @@ SQL tools support configurable output formatting to optimize readability and con
 The output formatting system provides:
 - **Multiple table styles** for different display contexts
 - **Column type indicators** in the headers
-- **NULL value handling** with configurable replacements
+- **NULL value handling**, with `NULL` shown as `-`
 - **Row truncation** with clear truncation indicators
 - **Metadata display** including execution time, row counts, and NULL statistics
 
-All SQL tools use markdown formatting by default with sensible defaults that work well for most use cases. You can override these settings per tool to customize the output presentation.
+Cells and headers longer than 50 characters are cut in the table. The response's `structuredContent` always has every fetched row in full.
 
 ---
 
 ### Output Format Configuration
 
-Output formatting is configured using two optional fields in the tool definition:
+Output formatting is configured using these optional fields in the tool definition:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `responseFormat` | enum | `markdown` | Response format (`markdown` or `json`) - **required for formatting** |
+| `responseFormat` | enum | `json` | Response format (`markdown` or `json`) - **required for formatting** |
 | `tableFormat` | enum | `markdown` | Table formatting style (see styles below) |
 | `maxDisplayRows` | integer | `100` | Maximum rows to display before truncation |
-
-The `tableFormat` and `maxDisplayRows` fields are optional. If omitted, the tool will use the default values.
 
 ---
 
@@ -719,7 +725,7 @@ The two fields **compose**: `fetchAllRows` is the pagination *policy* ("keep pag
 | `fetchAllRows: true` alone | Paginate, `IBMI_PAGINATION_DEFAULT_PAGE_SIZE` (default 1000) per fetch |
 | `fetchAllRows: true, rowsToFetch: N` | Paginate, **N rows per fetch** — useful for wide rows where the default page is too large |
 
-The per-call row ceiling is controlled by the `IBMI_PAGINATION_MAX_ROWS` env var (default 30000). When a paginated result hits the cap, the server truncates the result set and emits a warning log; the CLI surfaces the truncation in its output footer.
+The per-call row ceiling is controlled by the `IBMI_PAGINATION_MAX_ROWS` env var (default 30000). When a paginated result hits the cap, the server truncates the result set and logs a warning, but the tool's response does not say so. The CLI surfaces the truncation in its output footer.
 
 **⚠️ Context-bloat warning:** Large result sets consume LLM context quickly. Prefer `rowsToFetch` with a deliberate small value; only use `fetchAllRows` for small catalogs or when the caller has explicitly requested a full dump.
 
@@ -788,16 +794,16 @@ GitHub-flavored markdown table format with column type indicators. Best for docu
 **Characteristics:**
 - Uses `|` for column separators
 - Includes a `---` header separator
-- Column headers include type information: `EMPLOYEE_ID (INTEGER)`
+- Column headers include type information: `EMPLOYEE_ID (CHAR)`
 - All columns are left-aligned
 - Most readable in markdown renderers
 
 **Example:**
 ```markdown
-| EMPLOYEE_ID (INTEGER) | FIRST_NAME (VARCHAR) | SALARY (DECIMAL) |
-| --------------------- | -------------------- | ---------------- |
-| 000010                | John                 | 75000.00         |
-| 000020                | Alice                | 82500.00         |
+| EMPLOYEE_ID (CHAR) | FIRST_NAME (VARCHAR) | SALARY (DECIMAL) |
+| ------------------ | -------------------- | ---------------- |
+| 000010             | John                 | 75000.00         |
+| 000020             | Alice                | 82500.00         |
 ```
 
 **Use Cases:**
@@ -821,12 +827,12 @@ Plain ASCII table format using `+`, `-`, and `|` characters. Compatible with any
 
 **Example:**
 ```
-+-------------+------------+----------+
-| EMPLOYEE_ID | FIRST_NAME | SALARY   |
-+-------------+------------+----------+
-|      000010 | John       | 75000.00 |
-|      000020 | Alice      | 82500.00 |
-+-------------+------------+----------+
++--------------------+----------------------+------------------+
+| EMPLOYEE_ID (CHAR) | FIRST_NAME (VARCHAR) | SALARY (DECIMAL) |
++--------------------+----------------------+------------------+
+| 000010             | John                 | 75000.00         |
+| 000020             | Alice                | 82500.00         |
++--------------------+----------------------+------------------+
 ```
 
 **Use Cases:**
@@ -845,16 +851,15 @@ Unicode box-drawing characters for a polished, professional appearance.
 - Uses Unicode box-drawing characters (`│`, `┌`, `┐`, `├`, `┤`, `┴`, `┬`, `└`, `┘`)
 - Visually distinct and modern
 - Requires Unicode support
-- Slightly more compact than ASCII
 
 **Example:**
 ```
-┌─────────────┬────────────┬──────────┐
-│ EMPLOYEE_ID │ FIRST_NAME │ SALARY   │
-├─────────────┼────────────┼──────────┤
-│      000010 │ John       │ 75000.00 │
-│      000020 │ Alice      │ 82500.00 │
-└─────────────┴────────────┴──────────┘
+┌────────────────────┬──────────────────────┬──────────────────┐
+│ EMPLOYEE_ID (CHAR) │ FIRST_NAME (VARCHAR) │ SALARY (DECIMAL) │
+├────────────────────┼──────────────────────┼──────────────────┤
+│ 000010             │ John                 │ 75000.00         │
+│ 000020             │ Alice                │ 82500.00         │
+└────────────────────┴──────────────────────┴──────────────────┘
 ```
 
 **Use Cases:**
@@ -867,20 +872,18 @@ Unicode box-drawing characters for a polished, professional appearance.
 
 #### 4. `compact`
 
-Minimal spacing for space-constrained displays.
+Columns separated by spaces, without borders, for space-constrained displays.
 
 **Characteristics:**
-- Reduced column padding (1 space instead of 2)
-- Still uses markdown-style separators
-- Maintains alignment and readability
+- Two spaces between columns
+- No borders or header separator
 - Most space-efficient option
 
 **Example:**
-```markdown
-|EMPLOYEE_ID|FIRST_NAME|SALARY   |
-|----------:|:---------|--------:|
-|     000010|John      | 75000.00|
-|     000020|Alice     | 82500.00|
+```
+EMPLOYEE_ID (CHAR)  FIRST_NAME (VARCHAR)  SALARY (DECIMAL)
+000010              John                  75000.00
+000020              Alice                 82500.00
 ```
 
 **Use Cases:**
@@ -904,12 +907,14 @@ The `maxDisplayRows` field controls how many rows are displayed before truncatio
 - If result row count ≤ `maxDisplayRows`: All rows are displayed
 - If result row count > `maxDisplayRows`: First `maxDisplayRows` rows shown with truncation alert
 
+A tool fetches 100 rows unless you set `rowsToFetch` or `fetchAllRows`, so a higher `maxDisplayRows` needs one of them too.
+
 **Truncation Alert:**
 When truncation occurs, a clear alert message is displayed:
 
 ```markdown
-> ⚠️ **Truncated Results**
-> Showing 100 of 1,247 rows. 1,147 additional rows were truncated.
+> [!NOTE]
+> Showing 100 of 250 rows. 150 rows omitted.
 ```
 
 **Use Cases for Different Limits:**
@@ -928,7 +933,7 @@ When truncation occurs, a clear alert message is displayed:
 
 #### Example 1: Default Configuration
 
-Most tools work well with defaults (markdown format, 100-row limit):
+By default a tool returns JSON, and it fetches at most 100 rows:
 
 ```yaml
 tools:
@@ -936,7 +941,7 @@ tools:
     source: ibmi-system
     description: "List all employees"
     statement: "SELECT EMPNO, FIRSTNME, SALARY FROM SAMPLE.EMPLOYEE"
-    # Defaults: responseFormat: markdown, tableFormat: markdown, maxDisplayRows: 100
+    # Default: responseFormat: json
 ```
 
 ---
@@ -982,9 +987,10 @@ tools:
   active_jobs:
     source: ibmi-system
     description: "List active jobs"
-    statement: "SELECT JOB_NAME, USER_NAME, CPU_USED FROM QSYS2.ACTIVE_JOB_INFO"
+    statement: "SELECT JOB_NAME, AUTHORIZATION_NAME, CPU_TIME FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X"
     responseFormat: markdown
     tableFormat: compact  # Minimal spacing
+    rowsToFetch: 200
     maxDisplayRows: 200
 ```
 
@@ -1001,6 +1007,7 @@ tools:
     description: "Export customer list"
     statement: "SELECT * FROM CUSTOMERS.MASTER WHERE STATUS = 'ACTIVE'"
     responseFormat: markdown
+    rowsToFetch: 1000
     maxDisplayRows: 1000  # Maximum allowed
 ```
 
@@ -1017,68 +1024,83 @@ Column headers include type information: `SALARY (DECIMAL)`. All columns are lef
 **Example Output:**
 
 ```markdown
-| EMPNO (INTEGER) | FIRSTNME (VARCHAR) | SALARY (DECIMAL) |
-| --------------- | ------------------ | ---------------- |
-| 000010          | John               | 75000.00         |
+| EMPNO (CHAR) | FIRSTNME (VARCHAR) | SALARY (DECIMAL) |
+| ------------ | ------------------ | ---------------- |
+| 000010       | John               | 75000.00         |
 ```
 
 #### NULL Value Handling
 
 - NULL values display as `-` (dash)
-- NULL counts tracked per column in metadata
+- NULL counts per column in the summary
 - Consistent across all table formats
 
 **Example Output with NULLs:**
 
 ```markdown
-| EMPNO (INTEGER) | PHONENO (CHAR) | EMAIL (VARCHAR) |
-|----------------:|:---------------|:----------------|
-|          000010 | 555-0100       | john@example.com |
-|          000020 | -              | -               |
+| EMPNO (CHAR) | PHONENO (CHAR) | EMAIL (VARCHAR)  |
+| ------------ | -------------- | ---------------- |
+| 000010       | 555-0100       | john@example.com |
+| 000020       | -              | -                |
 
-### Metadata
-- **NULL Values:** PHONENO (1), EMAIL (1)
+### Summary
+
+- **Total rows**: 2
+- **Columns**: 3
+- **NULL values**: 2 total - PHONENO (1), EMAIL (1)
 ```
 
 ---
 
 ### Complete Output Structure
 
-A fully-formatted SQL tool response includes:
+With `responseFormat: markdown`, a SQL tool response contains these parts in order:
 
-1. **Tool Name Header** (H2)
-2. **Success Alert** with checkmark
-3. **Result Table** with type-aware formatting
-4. **Truncation Alert** (if applicable)
-5. **Metadata Section** with:
-   - Execution time
-   - Row counts (displayed and total)
-   - NULL value statistics
-   - Parameter values used
-6. **Performance Metrics** (optional)
+1. The tool name as a heading
+2. A success message and the number of rows
+3. The SQL statement
+4. The parameter values, if the tool has parameters
+5. A note that rows were omitted, if the result has more rows than `maxDisplayRows`
+6. The result table
+7. A summary with the row and column counts, the execution time, and the `NULL` values per column
 
 **Example Complete Output:**
 
-```markdown
+````markdown
 ## query_employees
 
+> [!TIP]
 > ✅ Query completed successfully
 
-| EMPNO (INTEGER) | FIRSTNME (VARCHAR) | LASTNAME (VARCHAR) |  SALARY (DECIMAL) |
-|----------------:|:-------------------|:-------------------|------------------:|
-|          000010 | John               | Smith              |          75000.00 |
-|          000020 | Alice              | Johnson            |          82500.00 |
-|          000030 | Bob                | Williams           |          68000.00 |
 
-### Metadata
-- **Execution Time:** 0.156s
-- **Rows Returned:** 3
-- **NULL Values:** None
+Found **3 rows** from the database query
+
+### SQL Statement
+
+```sql
+SELECT EMPNO, FIRSTNME, LASTNAME, SALARY FROM SAMPLE.EMPLOYEE WHERE WORKDEPT = :department AND SALARY >= :min_salary
+```
 
 ### Parameters
-- **department**: 'A00'
-- **min_salary**: 50000
-```
+
+- `department`: A00
+- `min_salary`: 50000
+
+### Results
+
+| EMPNO (CHAR) | FIRSTNME (VARCHAR) | LASTNAME (VARCHAR) | SALARY (DECIMAL) |
+| ------------ | ------------------ | ------------------ | ---------------- |
+| 000010       | John               | Smith              | 75000.00         |
+| 000020       | Alice              | Johnson            | 82500.00         |
+| 000030       | Bob                | Williams           | 68000.00         |
+
+### Summary
+
+- **Total rows**: 3
+- **Columns**: 4
+- **Execution time**: 156ms
+- **Parameters processed**: 2
+````
 
 ---
 
@@ -1097,8 +1119,8 @@ A fully-formatted SQL tool response includes:
 - Export tools: 500-1000 rows
 
 **Performance:**
-- Lower `maxDisplayRows` for faster responses
-- Use SQL `LIMIT` clauses for database-level limits
+- Lower `rowsToFetch` for faster responses (`maxDisplayRows` only shortens the table)
+- Use `FETCH FIRST n ROWS ONLY` in the statement for database-level limits
 - Add `ORDER BY` to show most relevant rows first
 
 ---
@@ -1452,9 +1474,7 @@ get_department_salary_stats:
 
 ---
 
-### Tool 6: Array Parameter (In Theory)
-
-> ⚠️ This is not directly supported in IBM i SQL but shown here for illustrative purposes, eventually could be implemented with table functions, temporary tables, or other workarounds.
+### Tool 6: Array Parameter
 
 **Tool:** `find_project_team_members`
 

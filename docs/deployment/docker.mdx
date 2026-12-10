@@ -59,6 +59,8 @@ Two parts of this command control who can reach the server:
 
 <Warning>
 Replace the `DB2i_*` values with your actual IBM i credentials. Never commit credentials to source control.
+
+`DB2i_IGNORE_UNAUTHORIZED=true` turns off verification of the Mapepire certificate, so use it on test systems only. To verify a self-signed or private-CA certificate, mount a PEM file that holds the certificate or its CA and set `DB2i_CA_FILE` to its path in the container instead. YAML tool sources take `ca-file`.
 </Warning>
 
 ---
@@ -108,6 +110,10 @@ Do not set `MCP_HTTP_HOST=127.0.0.1` for a container. Docker and Podman forward 
 
 With `MCP_AUTH_MODE=oauth` and no `OAUTH_ISSUER_URL`, users sign on with their IBM i user profile and the container holds no service account password. Read [Built-in IBM i Sign-On](/server-config/oauth-ibmi-signon) first; this section covers what is specific to a container.
 
+<Note>
+This section needs version 0.7.0 or later. Until it is released as stable, use the image tag `v0.7.0-beta.0` in place of `latest`.
+</Note>
+
 A container binds `0.0.0.0`, and in this mode the server does not listen for passwords in clear on a network interface. Give it its own TLS listener by mounting a certificate and key:
 
 ```bash
@@ -146,15 +152,15 @@ A TLS-terminating proxy in another container is on another host as far as the se
 
 ## Available Images
 
-Images are published to [GitHub Container Registry](https://github.com/IBM/ibmi-mcp-server/pkgs/container/ibmi-mcp-server) on each release. Multi-architecture tags select the image for the host's architecture; single-architecture tags pin one platform.
+Images are published to [GitHub Container Registry](https://github.com/IBM/ibmi-mcp-server/pkgs/container/ibmi-mcp-server) on each server release. Pre-releases get version tags but do not move `latest`. Multi-architecture tags select the image for the host's architecture; single-architecture tags pin one platform.
 
 | Tag | Platforms |
 |-----|-----------|
 | `ghcr.io/ibm/ibmi-mcp-server:latest` | amd64, arm64, ppc64le |
-| `ghcr.io/ibm/ibmi-mcp-server:v0.5.1` | amd64, arm64, ppc64le, pinned to a release |
-| `ghcr.io/ibm/ibmi-mcp-server:amd64-v0.5.1` | x86-64 only |
-| `ghcr.io/ibm/ibmi-mcp-server:arm64-v0.5.1` | ARM 64-bit only (Apple Silicon, ARM cloud instances) |
-| `ghcr.io/ibm/ibmi-mcp-server:ppc64le-v0.5.1` | IBM Power (little-endian) only |
+| `ghcr.io/ibm/ibmi-mcp-server:v0.6.2` | amd64, arm64, ppc64le, pinned to a release |
+| `ghcr.io/ibm/ibmi-mcp-server:amd64-v0.6.2` | x86-64 only |
+| `ghcr.io/ibm/ibmi-mcp-server:arm64-v0.6.2` | ARM 64-bit only (Apple Silicon, ARM cloud instances) |
+| `ghcr.io/ibm/ibmi-mcp-server:ppc64le-v0.6.2` | IBM Power (little-endian) only |
 
 <Tip>
 Running on **IBM Power Systems**? Use the `ppc64le` image to run the MCP server natively on the same hardware as your IBM i partition — no emulation overhead.
@@ -314,7 +320,6 @@ Before starting the stack, edit `.env`:
 - Set `DB2i_HOST`, `DB2i_USER`, and `DB2i_PASS`.
 - Set `MCP_ALLOWED_HOSTS=ibmi-mcp-server`. The gateway addresses the server by container name.
 - Set `MCP_AUTH_MODE`, or set `MCP_ALLOW_UNAUTHENTICATED_HTTP=true`. The stack mounts the repository's `tools/` directory, which counts as IBM i credentials for the startup check.
-- Remove the `MCP_HTTP_HOST=127.0.0.1` line. Compose passes `.env` to the container, and that value makes the server unreachable through the published port.
 
 This starts the following services:
 

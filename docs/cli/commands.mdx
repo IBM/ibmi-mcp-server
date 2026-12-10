@@ -227,7 +227,7 @@ parameters:
 
 | Option | Description |
 |--------|-------------|
-| `--dry-run` | Show resolved SQL and parameters without executing |
+| `--dry-run` | Show the SQL and parameters without executing |
 
 `--watch` repeats the tool, and `--output` writes its result (or the `--dry-run` preview) to a file.
 
@@ -264,13 +264,13 @@ ibmi toolsets --tools ./tools/
 
 ### `ibmi system <subcommand>`
 
-Manage named system connections in `.ibmi/config.yaml`.
+Manage named system connections. Changes are saved in `~/.ibmi/config.yaml`.
 
 ```bash
 ibmi system list                          # list all configured systems
 ibmi system show dev                      # show system details
-ibmi system add dev --host h --user u --no-verify-tls # add (prompts for missing fields)
-ibmi system add prod --host h --user u --verify-tls   # verify the TLS certificate
+ibmi system add dev --host h --user u     # add (prompts for a missing host or user)
+ibmi system add prod --host h --user u --ca-file cert.pem   # verify against this certificate
 ibmi system remove dev                    # remove a system
 ibmi system default dev                   # set default system
 ibmi system test dev                      # test connectivity
@@ -289,11 +289,11 @@ ibmi system config-path                   # show config file locations
 | `remove <name>` | Remove a system connection |
 | `default <name>` | Set the default system |
 | `test [name]` | Test connectivity with a new connection (`--all` for all systems) |
-| `status` | Show the transport of each system and its session: `open` with its idle time, `closed`, or `off` (`keepSession: false`) |
+| `status` | Show the transport of each system and its session: `open` with its idle time, `starting`, `closed`, or `off` (`keepSession: false`). A session marked `earlier settings` was opened before the system's settings changed, and closes when it is idle |
 | `disconnect [name]` | Close the session of a system (`--all` for all systems) |
 | `config-path` | Show config file locations |
 
-`system add` options: `--host`, `--port` (default `8076`), `--user`, `--password`, `--description`, `--read-only`, `--default-schema`, `--verify-tls` / `--no-verify-tls`, `--ca-file` (stores [`caFile`](/cli/configuration), the PEM file a self-signed or privately issued Mapepire certificate is verified against), `--no-keep-session` (connect for every command instead of keeping a [session](/cli/configuration#sessions)), and for an [SSH system](/cli/configuration#ssh-connections) `--ssh-key`, `--ssh-host-key-sha256` and `--ssh-technique tcp|cli`. By default the server's TLS certificate is verified (`ignoreUnauthorized: false`); `--no-verify-tls` stores `ignoreUnauthorized: true` and accepts any certificate, so use it on test systems only. `system show` reports the setting as `verifyTls`, and `system list` in the `VERIFY_TLS` column.
+`system add` options: `--host`, `--port` (default `8076`), `--user`, `--password`, `--description`, `--read-only`, `--default-schema` (stored, but not applied to SQL yet), `--verify-tls` / `--no-verify-tls`, `--ca-file` (stores [`caFile`](/cli/configuration), the PEM file a self-signed or privately issued Mapepire certificate is verified against), `--no-keep-session` (connect for every command instead of keeping a [session](/cli/configuration#sessions)), and for an [SSH system](/cli/configuration#ssh-connections) `--ssh-key`, `--ssh-host-key-sha256` and `--ssh-technique tcp|cli`. By default the server's TLS certificate is verified (`ignoreUnauthorized: false`); `--no-verify-tls` stores `ignoreUnauthorized: true` and accepts any certificate, so use it on test systems only. `system show` reports the setting as `verifyTls`, and `system list` in the `VERIFY_TLS` column.
 
 ### `ibmi config show`
 

@@ -75,7 +75,7 @@ Error codes: `GENERAL_ERROR`, `USAGE_ERROR`, `CONNECTION_ERROR`, `QUERY_ERROR`, 
 
 ## NDJSON Streaming
 
-Use `--stream` for newline-delimited JSON — one object per row. This is ideal for incremental processing of large result sets:
+Use `--stream` for newline-delimited JSON, with one object per row, so that a script can handle rows one by one. The CLI fetches the whole result, up to the row limit, before it prints the first row:
 
 ```bash
 ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE" --stream | while IFS= read -r row; do
@@ -94,7 +94,7 @@ Agents can use `--dry-run` to preview SQL without executing. This is useful for 
 # Preview SQL from a direct query
 ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE WHERE SALARY > 50000" --dry-run
 
-# Preview resolved SQL from a YAML tool
+# Preview the SQL of a YAML tool
 ibmi tool monthly_report --schema SAMPLE --month 3 --dry-run --tools ./tools.yaml
 ```
 
@@ -131,6 +131,12 @@ ibmi sql "SELECT * FROM TABLE(QSYS2.SYSTEM_STATUS())" \
 ```
 
 Press `Ctrl+C` to stop.
+
+---
+
+## Sessions
+
+The CLI keeps a [session](/cli/configuration#sessions) open for each system, so commands after the first one start faster, and an agent's parallel commands can run at the same time. Treat every command as independent: it may run on the same IBM i job as an earlier command or on another one, so do not rely on a `QTEMP` table from an earlier command. Use `--fresh` for a command that needs its own new job.
 
 ---
 

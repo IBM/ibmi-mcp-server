@@ -176,9 +176,8 @@ WHERE (:user_filter IS NULL OR user_name = :user_filter)
 // With filter
 {"user_filter": "JSMITH"}
 
-// Without filter (shows all)
-{"user_filter": null}
-// or omit entirely: {}
+// Without filter (shows all): leave the parameter out, because null is rejected
+{}
 ```
 
 ---
@@ -486,9 +485,11 @@ Parameters are validated in this order:
 
 ### Common Validation Errors
 
+Each message starts with `Input validation error: Invalid arguments for tool <tool>: `.
+
 <AccordionGroup>
   <Accordion title="Type Mismatch" icon="exclamation-triangle">
-    **Error:** `Expected integer, got string for parameter 'limit'`
+    **Error:** `limit: Invalid input: expected number, received string`
 
     **Cause:** Passing wrong type
 
@@ -502,7 +503,7 @@ Parameters are validated in this order:
   </Accordion>
 
   <Accordion title="Missing Required Parameter" icon="circle-xmark">
-    **Error:** `Required parameter 'employee_id' is missing`
+    **Error:** `employee_id: Invalid input: expected string, received undefined`
 
     **Cause:** Not providing a required parameter
 
@@ -523,7 +524,7 @@ Parameters are validated in this order:
   </Accordion>
 
   <Accordion title="Constraint Violation" icon="ban">
-    **Error:** `String length 18 exceeds maximum 10 for parameter 'library_name'`
+    **Error:** `library_name: Length must be <= 10`
 
     **Cause:** Value violates constraint
 
@@ -544,7 +545,7 @@ Parameters are validated in this order:
   </Accordion>
 
   <Accordion title="Pattern Mismatch" icon="code">
-    **Error:** `Value does not match pattern '^[A-Z][A-Z0-9_]*$' for parameter 'library_name'`
+    **Error:** `library_name: Value does not match pattern: ^[A-Z][A-Z0-9_]*$`
 
     **Cause:** Value doesn't match regex pattern
 
@@ -565,7 +566,7 @@ Parameters are validated in this order:
   </Accordion>
 
   <Accordion title="Enum Violation" icon="list">
-    **Error:** `Value must be one of: *FILE, *PGM, *SRVPGM for parameter 'object_type'`
+    **Error:** `object_type: Invalid option: expected one of "*FILE"|"*PGM"|"*SRVPGM"`
 
     **Cause:** Value not in enum list
 
@@ -791,7 +792,7 @@ tools:
     parameters:
       - name: cpu_threshold
         type: float
-        description: "CPU usage threshold in milliseconds (minimum to report)"
+        description: "CPU time threshold in milliseconds (minimum to report)"
         default: 1000.0
         min: 0.0
 
@@ -805,15 +806,15 @@ tools:
       - name: job_type
         type: string
         description: "Job type filter"
-        enum: ["BATCH", "INTERACTIVE", "AUTOSTART", "*ALL"]
+        enum: ["BCH", "INT", "ASJ", "*ALL"]
         default: "*ALL"
 
     statement: |
-      SELECT job_name, user_name, cpu_used, job_type, job_status
+      SELECT job_name, authorization_name, cpu_time, job_type, job_status
       FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) A
-      WHERE cpu_used >= :cpu_threshold
+      WHERE cpu_time >= :cpu_threshold
         AND (:job_type = '*ALL' OR job_type = :job_type)
-      ORDER BY cpu_used DESC
+      ORDER BY cpu_time DESC
       FETCH FIRST :limit ROWS ONLY
 ```
 

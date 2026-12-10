@@ -6,7 +6,7 @@ description: "Complete guide to installing and configuring Mapepire server on IB
 **Before you can use the IBM i MCP Server, you must install and configure Mapepire on your IBM i system.** Mapepire is the database connectivity layer that enables MCP tools and AI agents to communicate with Db2 for i.
 
 <Warning>
-**Mapepire is Required**: The IBM i MCP Server cannot function without Mapepire. Install and configure Mapepire first before proceeding with server setup.
+**Mapepire is Required**: Install Mapepire before you set up the MCP server, and keep its daemon running. If the server connects over [SSH](/configuration#ssh-transport), it starts Mapepire on demand and the daemon does not need to be running.
 </Warning>
 
 <Note>
@@ -264,7 +264,7 @@ DB2i_IGNORE_UNAUTHORIZED=true
 ```
 
 <Note>
-Set `DB2i_IGNORE_UNAUTHORIZED=true` if using self-signed certificates. For production with proper certificates, set this to `false`.
+The server verifies the Mapepire certificate by default, and `DB2i_IGNORE_UNAUTHORIZED=true` turns that off, so use it on test systems only. To verify a self-signed or private-CA certificate, remove that line and set `DB2i_CA_FILE` to a PEM file that holds the certificate or its CA. The host name in the certificate must match `DB2i_HOST`.
 </Note>
 
 ## Troubleshooting

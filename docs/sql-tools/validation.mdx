@@ -44,7 +44,7 @@ parameters:
 
 **Error Message:**
 ```
-Expected integer, got string for parameter 'max_rows'
+Input validation error: Invalid arguments for tool <tool>: max_rows: Invalid input: expected number, received string
 ```
 
 ---
@@ -68,11 +68,11 @@ Expected integer, got string for parameter 'max_rows'
     ```json
     // ❌ Too short
     {"object_name": ""}
-    // Error: String length 0 is less than minimum 1
+    // Error: Length must be >= 1
 
     // ❌ Too long
     {"object_name": "VERYLONGOBJECTNAME"}
-    // Error: String length 18 exceeds maximum 10
+    // Error: Length must be <= 10
 
     // ✅ Valid
     {"object_name": "MYOBJECT"}
@@ -108,7 +108,7 @@ Expected integer, got string for parameter 'max_rows'
     ```json
     // ❌ Invalid value
     {"object_type": "FUNCTION"}
-    // Error: Value 'FUNCTION' must be one of: 'TABLE', 'VIEW', 'INDEX'
+    // Error: Invalid option: expected one of "TABLE"|"VIEW"|"INDEX"
 
     // ✅ Valid
     {"object_type": "TABLE"}
@@ -131,11 +131,11 @@ Expected integer, got string for parameter 'max_rows'
     ```json
     // ❌ Below minimum
     {"months_unused": 0}
-    // Error: Value 0 is less than minimum 1
+    // Error: Value must be >= 1
 
     // ❌ Above maximum
     {"months_unused": 150}
-    // Error: Value 150 exceeds maximum 120
+    // Error: Value must be <= 120
 
     // ✅ Valid
     {"months_unused": 6}
@@ -154,7 +154,7 @@ Expected integer, got string for parameter 'max_rows'
     ```json
     // ❌ Out of range
     {"cpu_threshold": 150.5}
-    // Error: Value 150.5 exceeds maximum 100.0
+    // Error: Value must be <= 100
 
     // ✅ Valid
     {"cpu_threshold": 85.5}
@@ -178,14 +178,14 @@ parameters:
 {
   "project_ids": []
 }
-// Error: Array length 0 is less than minimum 1
+// Error: Array length must be >= 1
 ```
 
 ```json ❌ Too many items
 {
   "project_ids": ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11"]
 }
-// Error: Array length 11 exceeds maximum 10
+// Error: Array length must be <= 10
 ```
 
 ```json ✅ Valid
@@ -269,7 +269,7 @@ parameters:
 {
   "max_rows": 50
 }
-// Error: Required parameter 'library_name' not provided
+// Error: library_name: Invalid input: expected string, received undefined
 ```
 
 ```json ✅ All required parameters present
@@ -297,33 +297,36 @@ parameters:
 
 | Error Message | Cause | Solution |
 |---------------|-------|----------|
-| `Expected integer, got string` | Passed `"100"` instead of `100` | Remove quotes from numbers |
-| `Expected string, got integer` | Passed `100` instead of `"100"` | Add quotes around strings |
-| `Expected boolean, got string` | Passed `"true"` instead of `true` | Use boolean literals |
-| `Expected array, got string` | Passed `"A,B,C"` instead of `["A","B","C"]` | Use JSON array format |
+| `Invalid input: expected number, received string` | Passed `"100"` instead of `100` | Remove quotes from numbers |
+| `Invalid input: expected string, received number` | Passed `100` instead of `"100"` | Add quotes around strings |
+| `Invalid input: expected boolean, received string` | Passed `"true"` instead of `true` | Use boolean literals |
+| `Invalid input: expected array, received string` | Passed `"A,B,C"` instead of `["A","B","C"]` | Use JSON array format |
+| `Value must be an integer` | Passed `1.5` for an integer | Use a whole number |
 
 ### Range/Length Errors
 
 | Error Message | Cause | Solution |
 |---------------|-------|----------|
-| `Value X is less than minimum Y` | Number below `min` constraint | Increase value to meet minimum |
-| `Value X exceeds maximum Y` | Number above `max` constraint | Decrease value to meet maximum |
-| `String length X is less than minimum Y` | String too short | Add more characters |
-| `String length X exceeds maximum Y` | String too long | Shorten the string |
+| `Value must be >= Y` | Number below `min` constraint | Increase value to meet minimum |
+| `Value must be <= Y` | Number above `max` constraint | Decrease value to meet maximum |
+| `Length must be >= Y` | String too short | Add more characters |
+| `Length must be <= Y` | String too long | Shorten the string |
+| `Array length must be >= Y` | Too few array items | Add items |
+| `Array length must be <= Y` | Too many array items | Remove items |
 
 ### Pattern/Enum Errors
 
 | Error Message | Cause | Solution |
 |---------------|-------|----------|
 | `Value does not match pattern: ...` | String doesn't match regex | Follow the required format |
-| `Value 'X' must be one of: ...` | Value not in enum list | Use one of the allowed values |
+| `Invalid option: expected one of ...` | Value not in enum list | Use one of the allowed values |
 
 ### Required Parameter Errors
 
 | Error Message | Cause | Solution |
 |---------------|-------|----------|
-| `Required parameter 'X' not provided` | Missing required parameter | Include the parameter in request |
-| `Parameter 'X' is required` | NULL value for required param | Provide a non-NULL value |
+| `Invalid input: expected string, received undefined` | Missing required parameter | Include the parameter in request |
+| `Invalid input: expected string, received null` | Passed `null` | Provide a value, or leave an optional parameter out |
 
 ---
 
@@ -382,18 +385,17 @@ Constraints protect against invalid business logic:
 
 ### Reading Error Messages
 
-Validation errors follow a consistent format:
+Each validation error names the tool, the parameter and the reason:
 
 ```
-[Parameter Name]: [Error Description]
-
-Example: months_unused: Value 150 exceeds maximum 120
+Input validation error: Invalid arguments for tool <tool>: <parameter>: <reason>
 ```
 
-**Error components:**
-1. **Parameter name**: Which parameter failed validation
-2. **Error description**: Why validation failed
-3. **Context**: Expected vs. actual values
+For example:
+
+```
+Input validation error: Invalid arguments for tool my_tool: months_unused: Value must be <= 120
+```
 
 ### Common Debugging Steps
 
@@ -420,13 +422,17 @@ Example: months_unused: Value 150 exceeds maximum 120
 **Good practice:** Test parameter validation before deploying tools:
 
 ```bash
-# Test with invalid values to see error messages
-curl -X POST http://localhost:3010/mcp/tools/call \
+# Test with an invalid value to see the error message
+curl -X POST http://localhost:3010/mcp \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{
-    "name": "my_tool",
-    "arguments": {
-      "months_unused": 999  # Intentionally invalid
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/call",
+    "params": {
+      "name": "my_tool",
+      "arguments": { "months_unused": 999 }
     }
   }'
 ```
@@ -453,7 +459,7 @@ curl -X POST http://localhost:3010/mcp/tools/call \
   <Card title="Test Edge Cases" icon="vial">
     - Test minimum and maximum values
     - Test boundary conditions
-    - Test with NULL values
+    - Test with optional parameters left out
     - Test with empty strings/arrays
   </Card>
 

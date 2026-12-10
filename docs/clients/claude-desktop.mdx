@@ -32,14 +32,7 @@ Claude Desktop stores its MCP server configuration in:
 
 For local development with the server running on your machine:
 
-**Step 1: Ensure server is installed**
-```bash
-cd ibmi-mcp-server
-npm install && npm run build
-npm link
-```
-
-**Step 2: Edit configuration file**
+**Step 1: Edit configuration file**
 
 Edit `claude_desktop_config.json`:
 
@@ -69,7 +62,7 @@ Edit `claude_desktop_config.json`:
 - User profile must have appropriate database authorities
 </Warning>
 
-**Step 3: Restart Claude Desktop**
+**Step 2: Restart Claude Desktop**
 
 Close and reopen Claude Desktop to load the new configuration.
 
@@ -86,7 +79,7 @@ Claude Desktop supports environment variable expansion for secure credential man
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "${IBMI_TOOLS_PATH}"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "${DB2i_HOST}",
         "DB2i_USER": "${DB2i_USER}",
@@ -109,13 +102,11 @@ Claude Desktop supports environment variable expansion for secure credential man
 export DB2i_HOST=your-ibmi-host.com
 export DB2i_USER=your-username
 export DB2i_PASS=your-password
-export IBMI_TOOLS_PATH=/absolute/path/to/tools
 
 # Windows (PowerShell)
 $env:DB2i_HOST="your-ibmi-host.com"
 $env:DB2i_USER="your-username"
 $env:DB2i_PASS="your-password"
-$env:IBMI_TOOLS_PATH="C:\path\to\tools"
 ```
 
 ## Testing the Connection
@@ -144,15 +135,6 @@ If configured correctly, Claude should list the IBM i MCP tools and be able to e
     - Check Claude Desktop logs for errors
   </Accordion>
 
-  <Accordion title="Authentication Failed (Remote)">
-    **Symptoms**: Connection refused or 401 Unauthorized
-
-    **Solutions**:
-    - Verify server is running: `curl http://localhost:3010/healthz`
-    - OAuth: the token is missing, expired, or not issued for this server. See [OAuth troubleshooting](/server-config/oauth-troubleshooting)
-    - IBM i tokens (deprecated): confirm `MCP_AUTH_MODE=ibmi` and `IBMI_HTTP_AUTH_ENABLED=true`, and get a fresh token with `node get-access-token.js --verbose` (tokens expire after 1 hour by default)
-  </Accordion>
-
   <Accordion title="Tools Not Loading">
     **Symptoms**: Server connects but no tools available
 
@@ -171,7 +153,7 @@ If configured correctly, Claude should list the IBM i MCP tools and be able to e
     - Test IBM i connectivity: `ping your-ibmi-host`
     - Verify Mapepire is running: `netstat -an | grep 8076`
     - Check firewall allows port 8076
-    - Verify credentials with: `node get-access-token.js --verbose`
+    - Verify credentials with the [IBM i CLI](/cli/getting-started): `ibmi system test <name>`
     - Ensure user has database authorities
   </Accordion>
 </AccordionGroup>
@@ -222,7 +204,7 @@ Load specific toolsets instead of all tools:
         "-y",
         "@ibm/ibmi-mcp-server@latest",
         "--tools", "/absolute/path/to/tools",
-        "--toolsets", "performance,security"
+        "--toolsets", "performance,security_vulnerability_assessment"
       ],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",

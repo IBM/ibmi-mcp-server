@@ -43,7 +43,6 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
-    ignore-unauthorized: true
 ```
 
 <Note>
@@ -152,7 +151,7 @@ These fields have sensible defaults and can be omitted for most configurations. 
 <a id="ssh-fields"></a>
 **SSH instead of the Mapepire daemon:**
 
-A source connects over SSH when it has an SSH key. It connects to its own `host` as its own `user`, with key authentication only, and `password`, `port` and `ignore-unauthorized` are not used. A source without a key uses the Mapepire daemon with its `password`.
+A source connects over SSH when it has an SSH key. It connects to its own `host` as its own `user`, with key authentication only, and `password`, `port`, `ignore-unauthorized`, `server-cert-file` and `ca-file` are not used. A source without a key uses the Mapepire daemon with its `password`.
 
 ```yaml
 sources:
@@ -205,7 +204,7 @@ Setting `DB2i_SSH_KEY` in the environment gives every source without `ssh-key` t
     ```
 
     <Note>
-    Interpolation supports `${VAR_NAME}` only — there is no `${VAR:default}` syntax. If `DB2i_PORT` is unset at YAML load time, the file fails to load (`environment variable(s) not set: DB2i_PORT`); omit `port` instead to use Mapepire's default **8076**, or set `DB2i_PORT` in `.env` before starting the server.
+    Interpolation supports `${VAR_NAME}` only — there is no `${VAR:default}` syntax. If `DB2i_PORT` is unset at YAML load time, the file fails to load (`environment variable(s) not set: DB2i_PORT`); omit `port` instead to use Mapepire's default **8076**, or set `DB2i_PORT` in `.env` before starting the server. `npm run validate` rejects `port: ${DB2i_PORT}`, although the server accepts it, because it checks the value before the variable is replaced.
     </Note>
   </Tab>
 
@@ -675,9 +674,9 @@ sources:
     **Symptom:** "Certificate verification failed" or "Self-signed certificate" errors
 
     **Solutions:**
-    1. **Development:** Set `ignore-unauthorized: true`
-    2. **Production:** Install valid SSL certificates on IBM i
-    3. Update certificate trust store if needed
+    1. **Self-signed certificate:** Set `server-cert-file` on the source to a PEM copy of the certificate
+    2. **Private CA:** Set `ca-file` on the source to the PEM certificate of the CA
+    3. **Test systems only:** Set `ignore-unauthorized: true`
     4. Verify certificate has not expired
   </Accordion>
 </AccordionGroup>

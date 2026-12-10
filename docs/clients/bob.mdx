@@ -103,7 +103,7 @@ For a server running with `MCP_AUTH_MODE=oauth` (see [OAuth Authentication](/ser
 }
 ```
 
-If your version of Bob supports OAuth for remote MCP servers, it opens a browser sign-in on first use. If it does not, add an `Authorization: Bearer <token>` header with an access token from your identity provider. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
+If your version of Bob supports OAuth for remote MCP servers, it opens a browser sign-in on first use. If it does not, and the server uses an external authorization server, add an `Authorization: Bearer <token>` header with an access token from your identity provider. The built-in IBM i sign-on does not accept such a token. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
 
 ### With IBM i Tokens (Deprecated)
 
@@ -165,7 +165,7 @@ Bob supports environment variable expansion for secure credential management:
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "${IBMI_TOOLS_PATH}"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "${DB2i_HOST}",
         "DB2i_USER": "${DB2i_USER}",
@@ -282,7 +282,7 @@ Load specific toolsets for different workflows:
         "-y",
         "@ibm/ibmi-mcp-server@latest",
         "--tools", "/path/to/tools",
-        "--toolsets", "performance,monitoring"
+        "--toolsets", "performance"
       ],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",
@@ -297,7 +297,7 @@ Load specific toolsets for different workflows:
         "-y",
         "@ibm/ibmi-mcp-server@latest",
         "--tools", "/path/to/tools",
-        "--toolsets", "security,audit"
+        "--toolsets", "security_vulnerability_assessment,security_audit"
       ],
       "env": {
         "DB2i_HOST": "your-ibmi-host.com",

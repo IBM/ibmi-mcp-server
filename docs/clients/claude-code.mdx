@@ -113,7 +113,7 @@ Edit `~/.claude.json`:
   "mcpServers": {
     "ibmi-mcp": {
       "url": "http://localhost:3010/mcp",
-      "transport": "http",
+      "type": "http",
       "headers": {
         "Authorization": "Bearer YOUR_ACCESS_TOKEN_HERE"
       }
@@ -123,7 +123,7 @@ Edit `~/.claude.json`:
 ```
 
 <Tip>
-**Getting Access Tokens**: Use `node get-access-token.js --verbose` from the server directory to obtain authentication tokens.
+**Getting Access Tokens**: Use `node get-access-token.js --verbose` from the root of a source checkout to obtain authentication tokens.
 </Tip>
 
 ## Environment Variable Expansion
@@ -135,7 +135,7 @@ Claude Code supports environment variable expansion for secure credential manage
   "mcpServers": {
     "ibmi-mcp": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "${IBMI_TOOLS_PATH}"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/absolute/path/to/tools"],
       "env": {
         "DB2i_HOST": "${DB2i_HOST}",
         "DB2i_USER": "${DB2i_USER}",
@@ -197,7 +197,7 @@ When adding servers, you can use various CLI options:
 claude mcp add ibmi-mcp \
   -- npx -y @ibm/ibmi-mcp-server@latest \
      --tools /path/to/tools \
-     --toolsets performance,security
+     --toolsets performance,security_vulnerability_assessment
 
 # With explicit stdio transport
 claude mcp add -t stdio ibmi-mcp \
@@ -216,7 +216,7 @@ npx -y @ibm/ibmi-mcp-server@latest --list-toolsets --tools /path/to/tools
 
     **Solutions**:
     - Ensure Node.js and npm are installed: `node --version`
-    - Install server globally: `npm link` from server directory
+    - In a source checkout, build the server and run `npm link -w @ibm/ibmi-mcp-server` from the repository root
     - Use full node path:
       ```bash
       claude mcp add ibmi-mcp \
@@ -257,7 +257,7 @@ Configure different servers for dev and production:
   "mcpServers": {
     "ibmi-dev": {
       "command": "npx",
-      "args": ["@ibm/ibmi-mcp-server@latest", "-y", "--tools", "/path/to/dev-tools"],
+      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--tools", "/path/to/dev-tools"],
       "env": {
         "DB2i_HOST": "dev-ibmi.company.com",
         "DB2i_USER": "DEVUSER",
@@ -285,7 +285,7 @@ Switch between different tool configurations:
 claude mcp add ibmi-performance \
   -- npx -y @ibm/ibmi-mcp-server@latest \
      --tools /path/to/performance-tools \
-     --toolsets monitoring,diagnostics
+     --toolsets performance
 
 # Add server with all tools
 claude mcp add ibmi-all \

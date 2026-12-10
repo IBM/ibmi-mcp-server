@@ -7,6 +7,8 @@ The IBM i MCP Server's SQL Tools system allows you to create powerful database o
 
 **No TypeScript required** - SQL professionals can build sophisticated IBM i tools using familiar SQL syntax and simple YAML structure.
 
+These pages describe version 0.7.0. Until it is released as stable, use `@next` in place of `@latest`.
+
 ---
 
 ## Pre-Built Tool Categories
@@ -16,10 +18,10 @@ The `tools/` directory contains pre-built tool configurations organized by categ
 | Directory | Category | Description | Key Tools |
 |-----------|----------|-------------|-----------|
 | [**sample/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/sample) | Sample Data | Demonstration tools using IBM i SAMPLE schema (employee, department, project data) | Employee lookup, department analysis, project management |
-| [**sys-admin/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/sys-admin) | System Administration | High-level system service discovery and metadata exploration | Service catalogs, schema browsing, example queries |
-| [**security/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/security) | Security Analysis | Library list security assessment and vulnerability detection | Library list configuration, authority checks, security analysis |
+| [**sys-admin/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/sys-admin) | System Administration | High-level system service discovery and metadata exploration | Service catalogs, schema browsing, example queries, PTF group currency |
+| [**security/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/security) | Security Analysis | Library list security assessment and vulnerability detection | Library list configuration, authority checks, files open to any user, impersonation risks |
 | [**performance/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/performance) | Performance Monitoring | System performance metrics and resource utilization | System status, active jobs, memory pools, HTTP server stats |
-| [**developer/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/developer) | Development Tools | Object statistics and dependency analysis for developers | Recently used objects, stale object detection, dependency tracking |
+| [**developer/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/developer) | Development Tools | Object statistics and dependency analysis for developers | Recently used objects, stale object detection, dependency tracking, row sampling, table statistics |
 
 <Tip>
 **List Available Toolsets:**
@@ -145,7 +147,7 @@ sources:
 **Key features:**
 - Environment variable substitution for credentials
 - Multiple environment support (dev, test, prod)
-- Connection pooling and timeouts
+- Connection pooling
 - SSL/TLS configuration
 
 <Card title="Complete Sources Reference" icon="database" href="/sql-tools/sources">
@@ -223,15 +225,14 @@ toolsets:
 - **SQL Injection Protection** - All parameters use prepared statements
 - **Type Validation** - Parameters validated against defined schemas
 - **IBM i Authorities** - Queries respect object-level permissions
-- **Audit Logging** - Optional detailed execution logs
 
 ### Security Configuration
 
-Mark sensitive tools for enhanced protection:
+Tools are read-only by default, so a file with a statement other than `SELECT` or `WITH` fails to load. A tool that changes data must opt out:
 
 ```yaml
 security:
-  readOnly: true
+  readOnly: false
 ```
 
 ---
@@ -242,10 +243,10 @@ security:
 
 ```bash
 # Load single toolset
-npx -y @ibm/ibmi-mcp-server@latest --tools tools/ --toolsets performance_monitoring
+npx -y @ibm/ibmi-mcp-server@latest --tools tools/ --toolsets performance
 
 # Load multiple toolsets
-npx -y @ibm/ibmi-mcp-server@latest --tools tools/ --toolsets performance_monitoring,security_audit
+npx -y @ibm/ibmi-mcp-server@latest --tools tools/ --toolsets performance,security_vulnerability_assessment
 ```
 
 ### Environment Variables
@@ -257,7 +258,7 @@ DB2i_USER=DEVUSER
 DB2i_PASS=DevPassword
 
 # Load specific toolsets
-SELECTED_TOOLSETS=development_full,testing_validation
+SELECTED_TOOLSETS=developer_tools,text2sql
 ```
 
 ---
@@ -294,7 +295,7 @@ tools:
         min: 1
         max: 100
     statement: |
-      SELECT CPU_TIME, JOB_NAME, USER_NAME
+      SELECT CPU_TIME, JOB_NAME, AUTHORIZATION_NAME
       FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) A
       ORDER BY CPU_TIME DESC
       FETCH FIRST :limit ROWS ONLY

@@ -3,6 +3,10 @@ title: "OAuth Reference"
 description: "Every OAuth setting, default, limit, endpoint and log event."
 ---
 
+<Note>
+This page needs version 0.7.0 or later. Until it is released as stable, use `@next` in place of `@latest`.
+</Note>
+
 ## IBM i sign-on settings
 
 Used when `MCP_AUTH_MODE=oauth` and `OAUTH_ISSUER_URL` is not set.
@@ -174,4 +178,4 @@ Each event is one log record with an `event` field. No record holds a password, 
 | `grant_ended` | A sign-in ended; `reason` says why |
 | `profile_unblocked`, `admin_command` | Admin socket |
 
-Most of these are logged at `info`. A `MCP_LOG_LEVEL` of `notice` or higher hides them.
+Most of these are logged at `info`. An `MCP_LOG_LEVEL` of `warning` or higher hides them.

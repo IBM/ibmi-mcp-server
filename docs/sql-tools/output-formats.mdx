@@ -7,7 +7,7 @@ description: "Configure table styles, row limits, and result formatting for SQL 
 SQL tools support configurable output formatting to optimize readability and control the display of query results. Configure table styles, row limits, and output formats to match your use case.
 
 <Warning>
-Output formatting options only apply when `responseFormat: markdown` is set. Tools using `responseFormat: json` return raw JSON data without formatting.
+Output formatting options only apply when `responseFormat: markdown` is set. The default is `responseFormat: json`, which returns the rows as JSON without formatting.
 </Warning>
 
 ## Overview
@@ -16,7 +16,7 @@ The output formatting system provides:
 
 - **Multiple table styles** for different display contexts
 - **Column type indicators** in the headers
-- **NULL value handling** with configurable replacements
+- **NULL value handling**, with `NULL` shown as `-`
 - **Row truncation** with clear truncation indicators
 - **Metadata display** including execution time, row counts, and NULL statistics
 
@@ -26,13 +26,11 @@ Output formatting is configured using optional fields in the tool definition:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `responseFormat` | enum | `markdown` | Response format (`markdown` or `json`) - **required for formatting** |
+| `responseFormat` | enum | `json` | Response format (`markdown` or `json`) - **required for formatting** |
 | `tableFormat` | enum | `markdown` | Table formatting style (see styles below) |
 | `maxDisplayRows` | integer | `100` | Maximum rows to display before truncation |
 
-<Note>
-The `tableFormat` and `maxDisplayRows` fields are optional. If omitted, the tool uses default values.
-</Note>
+Cells and headers longer than 50 characters are cut in the table. The response's `structuredContent` always has every fetched row in full.
 
 ---
 
@@ -47,16 +45,16 @@ GitHub-flavored markdown table format with column type indicators. Best for docu
 **Characteristics:**
 - Uses `|` for column separators
 - Includes a `---` header separator
-- Column headers include type information: `EMPLOYEE_ID (INTEGER)`
+- Column headers include type information: `EMPLOYEE_ID (CHAR)`
 - All columns are left-aligned
 - Most readable in markdown renderers
 
 **Example:**
 ```markdown
-| EMPLOYEE_ID (INTEGER) | FIRST_NAME (VARCHAR) | SALARY (DECIMAL) |
-| --------------------- | -------------------- | ---------------- |
-| 000010                | John                 | 75000.00         |
-| 000020                | Alice                | 82500.00         |
+| EMPLOYEE_ID (CHAR) | FIRST_NAME (VARCHAR) | SALARY (DECIMAL) |
+| ------------------ | -------------------- | ---------------- |
+| 000010             | John                 | 75000.00         |
+| 000020             | Alice                | 82500.00         |
 ```
 
 **Use Cases:**
@@ -80,12 +78,12 @@ Plain ASCII table format using `+`, `-`, and `|` characters. Compatible with any
 
 **Example:**
 ```
-+-------------+------------+----------+
-| EMPLOYEE_ID | FIRST_NAME | SALARY   |
-+-------------+------------+----------+
-|      000010 | John       | 75000.00 |
-|      000020 | Alice      | 82500.00 |
-+-------------+------------+----------+
++--------------------+----------------------+------------------+
+| EMPLOYEE_ID (CHAR) | FIRST_NAME (VARCHAR) | SALARY (DECIMAL) |
++--------------------+----------------------+------------------+
+| 000010             | John                 | 75000.00         |
+| 000020             | Alice                | 82500.00         |
++--------------------+----------------------+------------------+
 ```
 
 **Use Cases:**
@@ -104,16 +102,15 @@ Unicode box-drawing characters for a polished, professional appearance.
 - Uses Unicode box-drawing characters (`│`, `┌`, `┐`, `├`, `┤`, `┴`, `┬`, `└`, `┘`)
 - Visually distinct and modern
 - Requires Unicode support
-- Slightly more compact than ASCII
 
 **Example:**
 ```
-┌─────────────┬────────────┬──────────┐
-│ EMPLOYEE_ID │ FIRST_NAME │ SALARY   │
-├─────────────┼────────────┼──────────┤
-│      000010 │ John       │ 75000.00 │
-│      000020 │ Alice      │ 82500.00 │
-└─────────────┴────────────┴──────────┘
+┌────────────────────┬──────────────────────┬──────────────────┐
+│ EMPLOYEE_ID (CHAR) │ FIRST_NAME (VARCHAR) │ SALARY (DECIMAL) │
+├────────────────────┼──────────────────────┼──────────────────┤
+│ 000010             │ John                 │ 75000.00         │
+│ 000020             │ Alice                │ 82500.00         │
+└────────────────────┴──────────────────────┴──────────────────┘
 ```
 
 **Use Cases:**
@@ -126,20 +123,18 @@ Unicode box-drawing characters for a polished, professional appearance.
 
 ### 4. `compact`
 
-Minimal spacing for space-constrained displays.
+Columns separated by spaces, without borders, for space-constrained displays.
 
 **Characteristics:**
-- Reduced column padding (1 space instead of 2)
-- Still uses markdown-style separators
-- Maintains alignment and readability
+- Two spaces between columns
+- No borders or header separator
 - Most space-efficient option
 
 **Example:**
-```markdown
-|EMPLOYEE_ID|FIRST_NAME|SALARY   |
-|----------:|:---------|--------:|
-|     000010|John      | 75000.00|
-|     000020|Alice     | 82500.00|
+```
+EMPLOYEE_ID (CHAR)  FIRST_NAME (VARCHAR)  SALARY (DECIMAL)
+000010              John                  75000.00
+000020              Alice                 82500.00
 ```
 
 **Use Cases:**
@@ -155,7 +150,7 @@ Minimal spacing for space-constrained displays.
 The `maxDisplayRows` field controls how many rows are displayed before truncation occurs.
 
 <Note>
-**Display vs. fetch:** `maxDisplayRows` only truncates the rendered table — the server still fetched those rows from the database. To change how many rows are **pulled from Db2 for i**, see [fetch-row controls](/sql-tools/tools#fetch-row-controls) in the Tools Reference.
+**Display vs. fetch:** `maxDisplayRows` only truncates the rendered table — the server still fetched those rows from the database. A tool fetches 100 rows unless you set `rowsToFetch` or `fetchAllRows`, so a higher `maxDisplayRows` needs one of them too. To change how many rows are **pulled from Db2 for i**, see [fetch-row controls](/sql-tools/tools#fetch-row-controls) in the Tools Reference.
 </Note>
 
 ### Configuration
@@ -174,8 +169,8 @@ The `maxDisplayRows` field controls how many rows are displayed before truncatio
 When truncation occurs, a clear alert message is displayed:
 
 ```markdown
-> ⚠️ **Truncated Results**
-> Showing 100 of 1,247 rows. 1,147 additional rows were truncated.
+> [!NOTE]
+> Showing 100 of 250 rows. 150 rows omitted.
 ```
 
 ### Use Cases for Different Limits
@@ -194,7 +189,7 @@ When truncation occurs, a clear alert message is displayed:
 
 ### Example 1: Default Configuration
 
-Most tools work well with defaults (markdown format, 100-row limit):
+By default a tool returns JSON, and it fetches at most 100 rows:
 
 ```yaml
 tools:
@@ -202,7 +197,7 @@ tools:
     source: ibmi-system
     description: "List all employees"
     statement: "SELECT EMPNO, FIRSTNME, SALARY FROM SAMPLE.EMPLOYEE"
-    # Defaults: responseFormat: markdown, tableFormat: markdown, maxDisplayRows: 100
+    # Default: responseFormat: json
 ```
 
 ---
@@ -248,9 +243,10 @@ tools:
   active_jobs:
     source: ibmi-system
     description: "List active jobs"
-    statement: "SELECT JOB_NAME, USER_NAME, CPU_USED FROM QSYS2.ACTIVE_JOB_INFO"
+    statement: "SELECT JOB_NAME, AUTHORIZATION_NAME, CPU_TIME FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X"
     responseFormat: markdown
     tableFormat: compact  # Minimal spacing
+    rowsToFetch: 200
     maxDisplayRows: 200
 ```
 
@@ -267,6 +263,7 @@ tools:
     description: "Export customer list"
     statement: "SELECT * FROM CUSTOMERS.MASTER WHERE STATUS = 'ACTIVE'"
     responseFormat: markdown
+    rowsToFetch: 1000
     maxDisplayRows: 1000  # Maximum allowed
 ```
 
@@ -283,68 +280,83 @@ Column headers include type information: `SALARY (DECIMAL)`. All columns are lef
 **Example Output:**
 
 ```markdown
-| EMPNO (INTEGER) | FIRSTNME (VARCHAR) | SALARY (DECIMAL) |
-| --------------- | ------------------ | ---------------- |
-| 000010          | John               | 75000.00         |
+| EMPNO (CHAR) | FIRSTNME (VARCHAR) | SALARY (DECIMAL) |
+| ------------ | ------------------ | ---------------- |
+| 000010       | John               | 75000.00         |
 ```
 
 ### NULL Value Handling
 
 - NULL values display as `-` (dash)
-- NULL counts tracked per column in metadata
+- NULL counts per column in the summary
 - Consistent across all table formats
 
 **Example Output with NULLs:**
 
 ```markdown
-| EMPNO (INTEGER) | PHONENO (CHAR) | EMAIL (VARCHAR) |
-|----------------:|:---------------|:----------------|
-|          000010 | 555-0100       | john@example.com |
-|          000020 | -              | -               |
+| EMPNO (CHAR) | PHONENO (CHAR) | EMAIL (VARCHAR)  |
+| ------------ | -------------- | ---------------- |
+| 000010       | 555-0100       | john@example.com |
+| 000020       | -              | -                |
 
-### Metadata
-- **NULL Values:** PHONENO (1), EMAIL (1)
+### Summary
+
+- **Total rows**: 2
+- **Columns**: 3
+- **NULL values**: 2 total - PHONENO (1), EMAIL (1)
 ```
 
 ---
 
 ## Complete Output Structure
 
-A fully-formatted SQL tool response includes:
+With `responseFormat: markdown`, a SQL tool response contains these parts in order:
 
-1. **Tool Name Header** (H2)
-2. **Success Alert** with checkmark
-3. **Result Table** with type-aware formatting
-4. **Truncation Alert** (if applicable)
-5. **Metadata Section** with:
-   - Execution time
-   - Row counts (displayed and total)
-   - NULL value statistics
-   - Parameter values used
-6. **Performance Metrics** (optional)
+1. The tool name as a heading
+2. A success message and the number of rows
+3. The SQL statement
+4. The parameter values, if the tool has parameters
+5. A note that rows were omitted, if the result has more rows than `maxDisplayRows`
+6. The result table
+7. A summary with the row and column counts, the execution time, and the `NULL` values per column
 
 ### Example Complete Output
 
-```markdown
+````markdown
 ## query_employees
 
+> [!TIP]
 > ✅ Query completed successfully
 
-| EMPNO (INTEGER) | FIRSTNME (VARCHAR) | LASTNAME (VARCHAR) |  SALARY (DECIMAL) |
-|----------------:|:-------------------|:-------------------|------------------:|
-|          000010 | John               | Smith              |          75000.00 |
-|          000020 | Alice              | Johnson            |          82500.00 |
-|          000030 | Bob                | Williams           |          68000.00 |
 
-### Metadata
-- **Execution Time:** 0.156s
-- **Rows Returned:** 3
-- **NULL Values:** None
+Found **3 rows** from the database query
+
+### SQL Statement
+
+```sql
+SELECT EMPNO, FIRSTNME, LASTNAME, SALARY FROM SAMPLE.EMPLOYEE WHERE WORKDEPT = :department AND SALARY >= :min_salary
+```
 
 ### Parameters
-- **department**: 'A00'
-- **min_salary**: 50000
-```
+
+- `department`: A00
+- `min_salary`: 50000
+
+### Results
+
+| EMPNO (CHAR) | FIRSTNME (VARCHAR) | LASTNAME (VARCHAR) | SALARY (DECIMAL) |
+| ------------ | ------------------ | ------------------ | ---------------- |
+| 000010       | John               | Smith              | 75000.00         |
+| 000020       | Alice              | Johnson            | 82500.00         |
+| 000030       | Bob                | Williams           | 68000.00         |
+
+### Summary
+
+- **Total rows**: 3
+- **Columns**: 4
+- **Execution time**: 156ms
+- **Parameters processed**: 2
+````
 
 ---
 
@@ -357,7 +369,7 @@ A fully-formatted SQL tool response includes:
 <Tabs>
   <Tab title="markdown">
     **Use for:**
-    - LLM consumption (default)
+    - LLM consumption
     - Web-based UIs
     - Documentation
     - Markdown renderers
@@ -401,7 +413,7 @@ A fully-formatted SQL tool response includes:
     - Minimalist preference
 
     **Characteristics:**
-    - Minimal padding
+    - No borders
     - Space-efficient
     - Still readable
   </Tab>
@@ -424,11 +436,11 @@ A fully-formatted SQL tool response includes:
     - Faster response times
     - Reduced network transfer
     - Better for interactive use
-    - Combine with SQL LIMIT
+    - Set with `rowsToFetch`
   </Card>
 
   <Card title="SQL Optimization" icon="bolt">
-    - Use SQL `LIMIT` clauses at database level
+    - Use `FETCH FIRST n ROWS ONLY` at database level
     - Add `ORDER BY` for most relevant rows first
     - Consider pagination for large datasets
     - Index columns used in ORDER BY
@@ -450,7 +462,7 @@ tools:
       ORDER BY SALARY DESC
       FETCH FIRST 100 ROWS ONLY    -- SQL limit
     responseFormat: markdown
-    maxDisplayRows: 100             -- Display limit
+    maxDisplayRows: 100             # Display limit
 ```
 
 **Benefits:**
@@ -466,41 +478,40 @@ tools:
 <Tabs>
   <Tab title="markdown">
     ```markdown
-    | EMPNO (INTEGER) | FIRSTNME (VARCHAR) | SALARY (DECIMAL) |
-    |----------------:|:-------------------|------------------:|
-    |          000010 | John               |         75000.00 |
-    |          000020 | Alice              |         82500.00 |
+    | EMPNO (CHAR) | FIRSTNME (VARCHAR) | SALARY (DECIMAL) |
+    | ------------ | ------------------ | ---------------- |
+    | 000010       | John               | 75000.00         |
+    | 000020       | Alice              | 82500.00         |
     ```
   </Tab>
 
   <Tab title="ascii">
     ```
-    +----------+------------+----------+
-    | EMPNO    | FIRSTNME   | SALARY   |
-    +----------+------------+----------+
-    |   000010 | John       | 75000.00 |
-    |   000020 | Alice      | 82500.00 |
-    +----------+------------+----------+
+    +--------------+--------------------+------------------+
+    | EMPNO (CHAR) | FIRSTNME (VARCHAR) | SALARY (DECIMAL) |
+    +--------------+--------------------+------------------+
+    | 000010       | John               | 75000.00         |
+    | 000020       | Alice              | 82500.00         |
+    +--------------+--------------------+------------------+
     ```
   </Tab>
 
   <Tab title="grid">
     ```
-    ┌──────────┬────────────┬──────────┐
-    │ EMPNO    │ FIRSTNME   │ SALARY   │
-    ├──────────┼────────────┼──────────┤
-    │   000010 │ John       │ 75000.00 │
-    │   000020 │ Alice      │ 82500.00 │
-    └──────────┴────────────┴──────────┘
+    ┌──────────────┬────────────────────┬──────────────────┐
+    │ EMPNO (CHAR) │ FIRSTNME (VARCHAR) │ SALARY (DECIMAL) │
+    ├──────────────┼────────────────────┼──────────────────┤
+    │ 000010       │ John               │ 75000.00         │
+    │ 000020       │ Alice              │ 82500.00         │
+    └──────────────┴────────────────────┴──────────────────┘
     ```
   </Tab>
 
   <Tab title="compact">
-    ```markdown
-    |EMPNO   |FIRSTNME|SALARY   |
-    |-------:|:-------|--------:|
-    |  000010|John    | 75000.00|
-    |  000020|Alice   | 82500.00|
+    ```
+    EMPNO (CHAR)  FIRSTNME (VARCHAR)  SALARY (DECIMAL)
+    000010        John                75000.00
+    000020        Alice               82500.00
     ```
   </Tab>
 </Tabs>

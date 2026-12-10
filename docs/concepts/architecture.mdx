@@ -184,7 +184,8 @@ AI Agent: [Calls get_active_jobs tool with limit=5]
 
 Result:
 {
-  "rows": [
+  "success": true,
+  "data": [
     {
       "job_name": "QZDASOINIT",
       "cpu_time": 45231
@@ -206,7 +207,9 @@ Result:
       "cpu_time": 3489
     }
   ],
-  "rowCount": 5
+  "metadata": {
+    "rowCount": 5
+  }
 }
 
 AI: "The top CPU-consuming jobs are QZDASOINIT (45,231ms), QSYSARB (12,450ms), and QPADEV0001 (8,932ms)..."
@@ -254,11 +257,11 @@ graph TB
   </Step>
 
   <Step title="Database Execution">
-    SQL executes against Db2 for i with the authorities of the IBM i profile the connection uses (the `DB2i_USER` service account unless the deprecated IBM i authentication mode is active)
+    SQL executes against Db2 for i with the authorities of the IBM i profile the connection uses (the `DB2i_USER` service account, or the signed-on user with the built-in IBM i sign-on or the deprecated IBM i authentication mode)
   </Step>
 
   <Step title="Result Formatting">
-    Results formatted as markdown tables and structured JSON for AI consumption
+    Results are returned as structured JSON, with a text copy that is JSON or, with `responseFormat: markdown`, a markdown table
   </Step>
 </Steps>
 
@@ -331,7 +334,7 @@ npx -y @ibm/ibmi-mcp-server@latest --tools tools/ --toolsets performance,securit
 
 <Tabs>
   <Tab title="Service Account (Default)">
-    **Applies to:** stdio, and HTTP with `MCP_AUTH_MODE=none` or `oauth`
+    **Applies to:** stdio, and HTTP with `MCP_AUTH_MODE=none`, or with `MCP_AUTH_MODE=oauth` and `OAUTH_ISSUER_URL` set
 
     ```bash
     # All operations use the same Db2i user
@@ -340,7 +343,18 @@ npx -y @ibm/ibmi-mcp-server@latest --tools tools/ --toolsets performance,securit
     DB2i_PASS=password
     ```
 
-    Under [OAuth](/server-config/oauth) the access token identifies the caller to the MCP server. It is never forwarded to IBM i, and SQL still runs as this service account.
+    With [your own identity provider](/server-config/oauth-provider) the access token identifies the caller to the MCP server. It is never forwarded to IBM i, and SQL still runs as this service account.
+  </Tab>
+
+  <Tab title="Signed-On User">
+    **Applies to:** HTTP with the [built-in IBM i sign-on](/server-config/oauth-ibmi-signon), which is `MCP_AUTH_MODE=oauth` without `OAUTH_ISSUER_URL`
+
+    ```bash
+    # Each user signs on with their own IBM i profile. There is no service account.
+    MCP_AUTH_MODE=oauth
+    MCP_RESOURCE_URL=https://mcp.example.com/mcp
+    DB2i_HOST=ibmi-system.com
+    ```
   </Tab>
 
   <Tab title="Per-User Connection (Deprecated)">

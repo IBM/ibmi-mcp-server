@@ -1,9 +1,9 @@
 ---
 title: "OpenShift"
-description: "Deploy the IBM i MCP Server to Red Hat OpenShift using Kustomize and source-to-image builds."
+description: "Deploy the IBM i MCP Server to Red Hat OpenShift using Kustomize and Dockerfile builds on the cluster."
 ---
 
-Deploy the IBM i MCP Server on Red Hat OpenShift using Kustomize with source-to-image (S2I) builds. New image builds automatically trigger redeployment.
+Deploy the IBM i MCP Server on Red Hat OpenShift using Kustomize, with images built from the Dockerfile on the cluster. New image builds automatically trigger redeployment.
 
 ---
 
@@ -11,7 +11,7 @@ Deploy the IBM i MCP Server on Red Hat OpenShift using Kustomize with source-to-
 
 The OpenShift deployment uses:
 
-- **Source-to-Image (S2I)** builds from the GitHub repository
+- **Dockerfile builds** on the cluster from the GitHub repository
 - **Kustomize** for configuration management
 - **ImageStreamTag** triggers for automatic redeployment on new builds
 - **OpenShift Routes** for TLS-terminated external access
@@ -39,7 +39,7 @@ The manifests deploy the IBM i MCP Server alongside the optional MCP Context For
   </Step>
 
   <Step title="Enable Internal Image Registry">
-    The S2I builds require the OpenShift internal image registry. Follow the [Red Hat documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/registry/setting-up-and-configuring-the-registry) to enable it if not already active.
+    The builds require the OpenShift internal image registry. Follow the [Red Hat documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/registry/setting-up-and-configuring-the-registry) to enable it if not already active.
   </Step>
 
   <Step title="Prepare Environment Files">
@@ -68,10 +68,21 @@ The manifests deploy the IBM i MCP Server alongside the optional MCP Context For
     # Edit with your IBM i credentials
     vi ./ibmi-mcp-server/.env
 
-    # Copy SQL tools and secrets directories
+    # Get env file for the gateway
+    wget -O ./mcpgateway/.env https://raw.githubusercontent.com/IBM/mcp-context-forge/refs/heads/main/.env.example
+
+    # Copy the SQL tools directory
     cp -r ../../../../tools ./ibmi-mcp-server/
-    cp -r ../../../../secrets ./ibmi-mcp-server/
+
+    # Create the key files the kustomization expects
+    mkdir -p ./ibmi-mcp-server/secrets
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out ./ibmi-mcp-server/secrets/private.pem
+    openssl rsa -in ./ibmi-mcp-server/secrets/private.pem -pubout -out ./ibmi-mcp-server/secrets/public.pem
     ```
+
+    In `ibmi-mcp-server/.env`, set `TOOLS_YAML_PATH=/app/tools`, where the tools are mounted in the pod. Only the deprecated IBM i token authentication uses the key files, but `kustomize build` fails without them.
+
+    To deploy without the gateway, skip its `.env` file. In the root `kustomization.yaml`, remove `mcpgateway` from `resources` and remove the `replacements` entry whose source is `mcp-context-forge`.
 
     <Warning>
     Edit the `.env` file with your actual IBM i credentials before deploying. The file should contain `DB2i_HOST`, `DB2i_USER`, `DB2i_PASS`, and other required variables.
@@ -103,7 +114,7 @@ The manifests deploy the IBM i MCP Server alongside the optional MCP Context For
   </Step>
 
   <Step title="Monitor the Build">
-    Watch the S2I build progress:
+    Watch the build progress:
 
     ```bash
     oc logs -f bc/ibmi-mcp-server
@@ -203,7 +214,8 @@ The steps below were written from the server's requirements and OpenShift's docu
     MCP_ALLOWED_HOSTS=ibmi-mcp-server.apps.example.com
     MCP_TLS_CERT_FILE=/app/tls/tls.crt
     MCP_TLS_KEY_FILE=/app/tls/tls.key
-    MCP_TRUSTED_PROXIES=10.128.0.0/14   # where the router's connections come from; see below
+    # Where the router's connections come from; see below
+    MCP_TRUSTED_PROXIES=10.128.0.0/14
 
     MCP_AUTH_MODE=oauth
     MCP_RESOURCE_URL=https://ibmi-mcp-server.apps.example.com/mcp
@@ -252,7 +264,7 @@ The Kustomize manifests create the following OpenShift resources:
 
 | Resource | Purpose |
 |----------|---------|
-| **BuildConfig** | S2I build from GitHub repository |
+| **BuildConfig** | Dockerfile build from the GitHub repository |
 | **ImageStream** | Tracks built images, triggers redeployment |
 | **Deployment** | Runs the MCP server pod |
 | **Service** | Internal cluster networking (port 3010) |
@@ -267,16 +279,16 @@ The full Kustomize overlay can also deploy:
 | **MCP Context Forge** | Gateway with tool federation, auth, admin UI |
 
 <Note>
-Edit the root `kustomization.yaml` to select which components to deploy. You can deploy only the IBM i MCP Server if you don't need the gateway.
+You can deploy only the IBM i MCP Server if you don't need the gateway. The "Prepare Configuration Files" step describes the change to the root `kustomization.yaml`.
 </Note>
 
 ---
 
 ## Triggering Rebuilds
 
-### Automatic
+### Build and Redeploy
 
-New image builds are triggered automatically when the ImageStreamTag is updated. Push a code change and start a build:
+A build starts when the BuildConfig is first created. When a build pushes its image, the ImageStreamTag update redeploys the pod. After a code change, start a build yourself:
 
 ```bash
 oc start-build ibmi-mcp-server
@@ -284,7 +296,7 @@ oc start-build ibmi-mcp-server
 
 ### From Local Source
 
-Build directly from your local working directory:
+Build directly from your local working directory. Run this from the repository root:
 
 ```bash
 oc start-build ibmi-mcp-server --from-dir=.
@@ -310,7 +322,7 @@ deployment/openshift/apps/openshift/
 ├── kustomization.yaml                    # Root Kustomize config
 ├── ibmi-mcp-server/
 │   ├── kustomization.yaml
-│   ├── ibmi-mcp-server-buildconfig.yaml  # S2I build configuration
+│   ├── ibmi-mcp-server-buildconfig.yaml  # Build configuration
 │   ├── ibmi-mcp-server-imagestream.yaml  # Image tracking
 │   ├── ibmi-mcp-server-deployment.yaml   # Pod specification
 │   ├── ibmi-mcp-server-service.yaml      # Internal networking
@@ -339,9 +351,9 @@ deployment/openshift/apps/openshift/
     ```bash
     oc logs $(oc get pods -l app=ibmi-mcp-server -o name | head -1)
     ```
-    Verify environment variables are set correctly:
+    Verify environment variables are set correctly. The output includes passwords:
     ```bash
-    oc get deployment ibmi-mcp-server -o jsonpath='{.spec.template.spec.containers[0].env}'
+    oc exec deploy/ibmi-mcp-server -- env
     ```
   </Accordion>
 

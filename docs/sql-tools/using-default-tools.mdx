@@ -3,7 +3,7 @@ title: "Using Default Tools"
 description: "Comprehensive guide to starting the MCP server with pre-built SQL tools for IBM i operations."
 ---
 
-The IBM i MCP Server includes a curated collection of pre-built SQL tools in the `tools/` directory. These production-ready tools cover common IBM i operations from system monitoring to security analysis, allowing you to start building AI agents immediately without writing custom YAML configurations.
+The IBM i MCP Server includes a curated collection of pre-built SQL tools in the `tools/` directory. These tools cover common IBM i operations from system monitoring to security analysis, allowing you to start building AI agents immediately without writing custom YAML configurations.
 
 <Note>
 **Prerequisites**: This guide assumes you've completed the [Quickstart](/quickstart) and have:
@@ -33,10 +33,10 @@ The `tools/` directory contains pre-built tool configurations organized by funct
 | Directory | Category | Description | Key Tools |
 |-----------|----------|-------------|-----------|
 | [**sample/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/sample) | Sample Data | Demonstration tools using IBM i SAMPLE schema (employee, department, project data) | Employee lookup, department analysis, project management |
-| [**sys-admin/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/sys-admin) | System Administration | High-level system service discovery and metadata exploration | Service catalogs, schema browsing, example queries |
-| [**security/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/security) | Security Analysis | Library list security assessment and vulnerability detection | Library list configuration, authority checks, security analysis |
+| [**sys-admin/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/sys-admin) | System Administration | High-level system service discovery and metadata exploration | Service catalogs, schema browsing, example queries, PTF group currency |
+| [**security/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/security) | Security Analysis | Library list security assessment and vulnerability detection | Library list configuration, authority checks, files open to any user, impersonation risks |
 | [**performance/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/performance) | Performance Monitoring | System performance metrics and resource utilization | System status, active jobs, memory pools, HTTP server stats |
-| [**developer/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/developer) | Development Tools | Object statistics and dependency analysis for developers | Recently used objects, stale object detection, dependency tracking |
+| [**developer/**](https://github.com/IBM/ibmi-mcp-server/tree/main/tools/developer) | Development Tools | Object statistics and dependency analysis for developers | Recently used objects, stale object detection, dependency tracking, row sampling, table statistics |
 
 <Tip>
 **List All Available Toolsets:**
@@ -65,6 +65,10 @@ npx @ibm/ibmi-mcp-server --transport stdio --tools ./tools
 <Note>
 Several of these files define the same `ibmi-system` source. The definitions are identical, so the server merges them; `YAML_ALLOW_DUPLICATE_SOURCES` is not needed. `DB2i_HOST`, `DB2i_USER` and `DB2i_PASS` must be set, because the files reference them and an unset variable fails the load.
 </Note>
+
+<Warning>
+Loading the whole directory also registers two tools that change the system, `execute_impersonation_lockdown` and `repopulate_special_authority_detail`. Select toolsets with `--toolsets` to leave them out.
+</Warning>
 
 **Alternative: Use .env file**
 
@@ -181,7 +185,7 @@ This shows toolset names, descriptions, and tool counts to help you choose which
     npx @ibm/ibmi-mcp-server \
       --transport http \
       --tools ./tools \
-      --toolsets security_audit
+      --toolsets security_vulnerability_assessment,library_list_security_assessment
     ```
 
     **Result**: Only security analysis tools are available to AI agents.
@@ -209,7 +213,7 @@ npx @ibm/ibmi-mcp-server \
 npx @ibm/ibmi-mcp-server \
   --transport http \
   --tools ./tools \
-  --toolsets security_audit,sysadmin_discovery
+  --toolsets security_vulnerability_assessment,library_list_security_assessment
 ```
 
 <Note>
@@ -232,10 +236,9 @@ export DB2i_PASS="YourPassword"
 
 # Optional: Custom port (default: 8076)
 export DB2i_PORT=8076
-
-# Optional: SSL validation (default: false, certificates are verified)
-export DB2i_IGNORE_UNAUTHORIZED=true  # Development only
 ```
+
+YAML tools take their port and TLS settings from their [source](/sql-tools/sources), not from `DB2i_PORT` or `DB2i_IGNORE_UNAUTHORIZED`.
 
 ### Server Configuration
 
@@ -248,7 +251,7 @@ export MCP_HTTP_HOST="127.0.0.1"   # loopback-only; see note below before using 
 export MCP_LOG_LEVEL=debug  # debug | info | warning | error
 
 # Pre-select toolsets at startup
-export SELECTED_TOOLSETS="performance,security_audit"
+export SELECTED_TOOLSETS="performance,security_vulnerability_assessment"
 
 # YAML configuration
 export YAML_ALLOW_DUPLICATE_TOOLS=false   # Prevent accidental tool name conflicts
@@ -350,11 +353,11 @@ npx @ibm/ibmi-mcp-server \
 
 **Start the server:**
 ```bash
-# Load security and system admin tools
+# Load security tools
 npx @ibm/ibmi-mcp-server \
   --transport http \
   --tools ./tools \
-  --toolsets security_audit,sysadmin_discovery
+  --toolsets security_vulnerability_assessment,library_list_security_assessment
 ```
 
 <Tabs>
@@ -362,7 +365,7 @@ npx @ibm/ibmi-mcp-server \
     ```bash
     # Open MCP Inspector
     npx @modelcontextprotocol/inspector \
-      npx @ibm/ibmi-mcp-server --transport stdio --tools ./tools --toolsets security_audit,sysadmin_discovery
+      npx @ibm/ibmi-mcp-server --transport stdio --tools ./tools --toolsets security_vulnerability_assessment,library_list_security_assessment
     ```
 
     **In Inspector**: Explore security tools like library list analysis and authority checks.
@@ -425,7 +428,6 @@ npx @ibm/ibmi-mcp-server \
 # Production configuration
 export MCP_LOG_LEVEL=info
 export MCP_HTTP_PORT=8080
-export DB2i_IGNORE_UNAUTHORIZED=false  # Enforce SSL in production
 
 # Start with performance monitoring only
 npx @ibm/ibmi-mcp-server \
@@ -468,7 +470,7 @@ npx @ibm/ibmi-mcp-server \
 | Option | Alias | Description | Example |
 |--------|-------|-------------|---------|
 | `--tools <path>` | - | Path to YAML tools (file, directory, or glob pattern) | `--tools tools/performance/performance.yaml` |
-| `--toolsets <list>` | `-ts` | Comma-separated list of toolsets to load | `--toolsets performance,security_audit` |
+| `--toolsets <list>` | `-ts` | Comma-separated list of toolsets to load | `--toolsets performance,ptf_management` |
 | `--transport <type>` | `-t` | Transport protocol: `stdio` or `http` | `--transport http` |
 | `--list-toolsets` | - | Show all available toolsets and exit | `--list-toolsets --tools tools` |
 | `--help` | `-h` | Display help message and exit | `--help` |
@@ -554,10 +556,7 @@ The `--tools` argument accepts multiple formats:
    ```
 
 3. **Check SSL configuration**:
-   ```bash
-   # For development, disable SSL verification
-   export DB2i_IGNORE_UNAUTHORIZED=true
-   ```
+   YAML tools take their TLS settings from their source, not from `DB2i_IGNORE_UNAUTHORIZED`. For a self-signed certificate, set `ca-file` or `server-cert-file` on the [source](/sql-tools/sources). On a test system you can set `ignore-unauthorized: true` there instead.
 
 ---
 
@@ -592,13 +591,13 @@ The `--tools` argument accepts multiple formats:
     - Use `--transport http` for easier debugging
     - Load all tools: `--tools ./tools` (no toolset filter)
     - Enable debug logging: `MCP_LOG_LEVEL=debug`
-    - Allow SSL bypass: `DB2i_IGNORE_UNAUTHORIZED=true`
+    - For a self-signed certificate on a test system, set `ignore-unauthorized: true` on the source
 
     **Production:**
     - Use `--transport stdio` for MCP client integration
     - Load specific toolsets: `--toolsets performance`
     - Use info logging: `MCP_LOG_LEVEL=info`
-    - Enforce SSL: `DB2i_IGNORE_UNAUTHORIZED=false`
+    - Keep certificate verification on: `ignore-unauthorized: false` on each source
   </Accordion>
 
   <Accordion title="Organize by Access Level">
@@ -609,10 +608,10 @@ The `--tools` argument accepts multiple formats:
     --toolsets developer_tools,employee_information,sysadmin_discovery
 
     # DBA access
-    --toolsets performance,security_audit,sysadmin_discovery
+    --toolsets performance,security_vulnerability_assessment,sysadmin_discovery
 
     # Auditor access (read-only)
-    --toolsets security_audit
+    --toolsets security_vulnerability_assessment,library_list_security_assessment
     ```
   </Accordion>
 
@@ -627,7 +626,7 @@ The `--tools` argument accepts multiple formats:
     1. **Credential management**: Use environment variables, never hardcode
     2. **Least privilege**: Load only toolsets needed for the agent's role
     3. **Audit logging**: Enable `MCP_LOG_LEVEL=info` in production
-    4. **SSL enforcement**: Set `DB2i_IGNORE_UNAUTHORIZED=false` for production
+    4. **SSL enforcement**: Keep `ignore-unauthorized: false` on each source in production
     5. **Read-only tools**: Prefer query-only tools for non-admin agents
   </Accordion>
 </AccordionGroup>
