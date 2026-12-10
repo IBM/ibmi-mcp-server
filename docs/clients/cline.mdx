@@ -73,7 +73,7 @@ For a server running with `MCP_AUTH_MODE=oauth` (see [OAuth Authentication](/ser
 }
 ```
 
-If your version of Cline supports OAuth for remote MCP servers, it opens a browser sign-in on first use. If it does not, and the server uses an external authorization server, add an `Authorization: Bearer <token>` header with an access token from your identity provider. The built-in IBM i sign-on does not accept such a token. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
+Cline opens a browser sign-in when the server asks for one. If the server uses an external authorization server, you can instead add an `Authorization: Bearer <token>` header with an access token from your identity provider. The built-in IBM i sign-on does not accept such a token. See [OAuth Remote Setup](/clients/overview#oauth-remote-setup).
 
 ### With IBM i Tokens (Deprecated)
 

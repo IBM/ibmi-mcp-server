@@ -1023,8 +1023,7 @@ Configure in Gemini CLI settings:
 {
   "mcpServers": {
     "ibmi-mcp": {
-      "url": "http://localhost:3010/mcp",
-      "type": "http",
+      "httpUrl": "http://localhost:3010/mcp",
       "headers": {
         "Authorization": "Bearer YOUR_ACCESS_TOKEN_HERE"
       }
@@ -1048,11 +1047,9 @@ Cline supports MCP servers through both the marketplace and manual configuration
 
 **For Local (Stdio) Server:**
 
-1. Open **Cline**
-2. Click the hamburger menu icon (☰) → **MCP Servers**
-3. Choose **Local Servers** tab
-4. Click **Edit Configuration**
-5. Add the configuration:
+1. In the Cline panel, click the **MCP Servers** icon in the top toolbar
+2. Open the **Configure** tab and click **Configure MCP Servers**
+3. Add the configuration:
 
 ```json
 {
@@ -1073,11 +1070,9 @@ Cline supports MCP servers through both the marketplace and manual configuration
 
 **For Remote (HTTP) Server:**
 
-1. Open **Cline**
-2. Click the hamburger menu icon (☰) → **MCP Servers**
-3. Choose **Remote Servers** tab
-4. Click **Edit Configuration**
-5. Add the configuration:
+1. In the Cline panel, click the **MCP Servers** icon in the top toolbar
+2. Open the **Configure** tab and click **Configure MCP Servers**
+3. Add the configuration:
 
 ```json
 {
