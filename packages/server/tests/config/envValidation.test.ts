@@ -104,20 +104,15 @@ describe("config environment validation", () => {
     );
   });
 
-  it("rejects DB2i_IGNORE_UNAUTHORIZED=true together with a cert file", async () => {
+  // The ibmi CLI imports the config before it sets DB2i_IGNORE_UNAUTHORIZED
+  // for the selected system, so the shell's values must not fail the schema.
+  it("keeps the environment when DB2i_IGNORE_UNAUTHORIZED=true meets a cert file", async () => {
     vi.resetModules();
     process.env.DB2i_IGNORE_UNAUTHORIZED = "true";
     process.env.DB2i_CA_FILE = "/tmp/ca.pem";
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { environmentIsValid } = await import("../../src/config/index.js");
 
-    expect(errorSpy).toHaveBeenCalledWith(
-      expect.stringContaining("Invalid environment variables"),
-      expect.objectContaining({
-        DB2i_IGNORE_UNAUTHORIZED: expect.any(Array),
-      }),
-    );
-    expect(environmentIsValid).toBe(false);
+    expect(environmentIsValid).toBe(true);
   });
 });

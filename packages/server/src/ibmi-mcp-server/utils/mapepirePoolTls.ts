@@ -18,10 +18,9 @@
  * hosts. Env PEMs apply only via {@link mapepireCaPemFromEnv}.
  */
 
-import {
-  expandSettingPath,
-  readSettingFile,
-} from "@/mcp-server/transports/http/settingFile.js";
+import { X509Certificate } from "node:crypto";
+import { readSettingFile } from "@/mcp-server/transports/http/settingFile.js";
+import { JsonRpcErrorCode, McpError } from "@/types-global/errors.js";
 
 export interface MapepirePoolTlsPaths {
   /** Path from YAML `server-cert-file`. */
@@ -48,15 +47,48 @@ function readPemPair(
 ): string | undefined {
   const server = serverCertFile?.trim() || undefined;
   const ca = caFile?.trim() || undefined;
-  if (server) {
-    return readSettingFile(labels.server, expandSettingPath(server)).toString(
-      "utf8",
+  const label = server ? labels.server : labels.ca;
+  const file = server ?? ca;
+  if (!file) {
+    return undefined;
+  }
+  const pem = readSettingFile(label, file).toString("utf8");
+  // An empty file would otherwise mean "no file" to the callers, which then
+  // verify against Node's whole trust store instead of the configured anchor.
+  try {
+    new X509Certificate(pem);
+  } catch {
+    throw new McpError(
+      JsonRpcErrorCode.ConfigurationError,
+      `${label}: ${file} does not hold a PEM certificate.`,
     );
   }
-  if (ca) {
-    return readSettingFile(labels.ca, expandSettingPath(ca)).toString("utf8");
+  return pem;
+}
+
+/**
+ * The message for an environment that sets `DB2i_IGNORE_UNAUTHORIZED=true`
+ * together with a certificate file, or `undefined` when it does not.
+ *
+ * The server checks this when it starts, not in the config schema: the `ibmi`
+ * CLI imports the config module before it sets `DB2i_IGNORE_UNAUTHORIZED` for
+ * the selected system, and a failed schema resets every setting to its
+ * default.
+ */
+export function mapepireTlsContradiction(
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (!mapepireIgnoreUnauthorizedFromEnv(env)) {
+    return undefined;
   }
-  return undefined;
+  const certificateSetting = env.DB2i_SERVER_CERT_FILE?.trim()
+    ? "DB2i_SERVER_CERT_FILE"
+    : env.DB2i_CA_FILE?.trim()
+      ? "DB2i_CA_FILE"
+      : undefined;
+  return certificateSetting
+    ? `DB2i_IGNORE_UNAUTHORIZED=true and ${certificateSetting} contradict each other: the first turns verification of the Mapepire certificate off, the second says what to verify it against. Remove one of them.`
+    : undefined;
 }
 
 /**
@@ -92,10 +124,20 @@ export function mapepireCaPem(options: {
 
 /**
  * PEM from process env only (singleton pool / HTTP auth).
+ *
+ * With `host` (HTTP auth, where the caller names the host), the PEM applies
+ * only to `DB2i_HOST`: Node's `ca` replaces the default trust store, so the
+ * PEM of one host would break every other allowed host. Without `DB2i_HOST`
+ * there is no host to tie the PEM to and it applies to all of them.
  */
 export function mapepireCaPemFromEnv(
   env: NodeJS.ProcessEnv = process.env,
+  host?: string,
 ): string | undefined {
+  const pemHost = env.DB2i_HOST?.trim().toLowerCase();
+  if (host !== undefined && pemHost && host.toLowerCase() !== pemHost) {
+    return undefined;
+  }
   return mapepireCaPem({
     ignoreUnauthorized: mapepireIgnoreUnauthorizedFromEnv(env),
     env,

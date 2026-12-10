@@ -652,18 +652,9 @@ const CheckedEnvSchema = EnvSchema.superRefine((env, ctx) => {
       "Set DB2i_SERVER_CERT_FILE (the exact certificate) or DB2i_CA_FILE (a CA bundle), not both.",
     );
   }
-  if (
-    env.DB2i_IGNORE_UNAUTHORIZED &&
-    (env.DB2i_SERVER_CERT_FILE || env.DB2i_CA_FILE)
-  ) {
-    const certificateSetting = env.DB2i_SERVER_CERT_FILE
-      ? "DB2i_SERVER_CERT_FILE"
-      : "DB2i_CA_FILE";
-    refuse(
-      "DB2i_IGNORE_UNAUTHORIZED",
-      `DB2i_IGNORE_UNAUTHORIZED=true and ${certificateSetting} contradict each other: the first turns verification of the Mapepire certificate off, the second says what to verify it against. Remove one of them.`,
-    );
-  }
+  // DB2i_IGNORE_UNAUTHORIZED=true with a certificate file is refused when the
+  // server starts (index.ts), not here: the ibmi CLI imports this module
+  // before it sets DB2i_IGNORE_UNAUTHORIZED for the selected system.
 
   if (env.MCP_AUTH_MODE !== "oauth" || env.OAUTH_ISSUER_URL) {
     return;

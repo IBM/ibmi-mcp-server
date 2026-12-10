@@ -84,6 +84,8 @@ const { openTelemetryStartupError, shutdownOpenTelemetry } =
 const { config, environment, environmentIsValid } =
   await import("./config/index.js");
 const { initializeAndStartServer } = await import("./mcp-server/server.js");
+const { mapepireTlsContradiction } =
+  await import("./ibmi-mcp-server/utils/mapepirePoolTls.js");
 const { requestContextService } = await import("./utils/index.js");
 const { logFatal, logOperationError, logOperationStart, logOperationSuccess } =
   await import("./utils/internal/logging-helpers.js");
@@ -220,6 +222,12 @@ if (!environmentIsValid) {
   console.error(
     `${config.mcpServerName}: Startup failed. Fix the invalid environment variables reported above.`,
   );
+  process.exit(1);
+}
+
+const tlsContradiction = mapepireTlsContradiction();
+if (tlsContradiction) {
+  console.error(`${config.mcpServerName}: Startup failed. ${tlsContradiction}`);
   process.exit(1);
 }
 

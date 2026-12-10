@@ -128,6 +128,30 @@ describe("AuthenticatedPoolManager – secret handling", () => {
     expect(storedCredentials).toBeUndefined();
   });
 
+  it("stores no credentials when the certificate file cannot be read", async () => {
+    vi.stubEnv("DB2i_CA_FILE", "/nonexistent/mapepire-ca.pem");
+    vi.stubEnv("DB2i_IGNORE_UNAUTHORIZED", "false");
+    vi.stubEnv("DB2i_HOST", CREDENTIALS.host);
+
+    try {
+      await expect(
+        AuthenticatedPoolManager.getInstance().createPool(
+          "token-bad-cert",
+          { ...CREDENTIALS, rejectUnauthorized: true },
+          {},
+          TEST_CONTEXT as never,
+        ),
+      ).rejects.toThrow(/DB2i_CA_FILE: cannot read/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    const { poolState, storedCredentials } = getState("token-bad-cert");
+    expect(poolState).toBeUndefined();
+    expect(storedCredentials).toBeUndefined();
+    expect(MockPool).not.toHaveBeenCalled();
+  });
+
   it("removes the pool and its credentials once the token has expired", async () => {
     const manager = AuthenticatedPoolManager.getInstance();
     const sweepSeconds = config.ibmiHttpAuth.cleanupIntervalSeconds;

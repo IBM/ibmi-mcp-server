@@ -10,7 +10,12 @@ import {
   mapepireCaPem,
   mapepireCaPemFromEnv,
   mapepireIgnoreUnauthorizedFromEnv,
+  mapepireTlsContradiction,
 } from "../../../src/ibmi-mcp-server/utils/mapepirePoolTls.js";
+import { generateCertificates } from "../oauth/fakeMapepire.js";
+
+const ENV_PEM = generateCertificates(["env.example.com"]).caPem;
+const SOURCE_PEM = generateCertificates(["source.example.com"]).caPem;
 
 describe("mapepireIgnoreUnauthorizedFromEnv", () => {
   it("is false when unset or not an explicit true/1", () => {
@@ -33,8 +38,48 @@ describe("mapepireIgnoreUnauthorizedFromEnv", () => {
   });
 });
 
+describe("mapepireTlsContradiction", () => {
+  it("names the certificate setting that contradicts DB2i_IGNORE_UNAUTHORIZED", () => {
+    expect(
+      mapepireTlsContradiction({
+        DB2i_IGNORE_UNAUTHORIZED: "true",
+        DB2i_CA_FILE: "/tmp/ca.pem",
+      }),
+    ).toMatch(/DB2i_CA_FILE contradict/);
+    expect(
+      mapepireTlsContradiction({
+        DB2i_IGNORE_UNAUTHORIZED: "1",
+        DB2i_SERVER_CERT_FILE: "/tmp/server.pem",
+      }),
+    ).toMatch(/DB2i_SERVER_CERT_FILE contradict/);
+  });
+
+  it("is undefined when verification is on or no certificate file is set", () => {
+    expect(
+      mapepireTlsContradiction({ DB2i_CA_FILE: "/tmp/ca.pem" }),
+    ).toBeUndefined();
+    expect(
+      mapepireTlsContradiction({ DB2i_IGNORE_UNAUTHORIZED: "true" }),
+    ).toBeUndefined();
+    expect(
+      mapepireTlsContradiction({
+        DB2i_IGNORE_UNAUTHORIZED: "true",
+        DB2i_CA_FILE: " ",
+      }),
+    ).toBeUndefined();
+  });
+});
+
 describe("mapepireCaPem / mapepireCaPemFromEnv", () => {
   let dir: string | undefined;
+
+  /** Writes `content` to a new file in a temporary directory. */
+  function pemFile(name: string, content: string): string {
+    dir ??= mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
+    const file = path.join(dir, name);
+    writeFileSync(file, content);
+    return file;
+  }
 
   afterEach(() => {
     if (dir) {
@@ -59,90 +104,84 @@ describe("mapepireCaPem / mapepireCaPemFromEnv", () => {
   });
 
   it("loads DB2i_CA_FILE PEM when verifying", () => {
-    dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
-    const caPath = path.join(dir, "ca.pem");
-    writeFileSync(
-      caPath,
-      "-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----\n",
-    );
-
     expect(
       mapepireCaPemFromEnv({
         DB2i_IGNORE_UNAUTHORIZED: "false",
-        DB2i_CA_FILE: caPath,
+        DB2i_CA_FILE: pemFile("ca.pem", ENV_PEM),
       }),
-    ).toContain("BEGIN CERTIFICATE");
+    ).toBe(ENV_PEM);
   });
 
   it("loads DB2i_SERVER_CERT_FILE PEM when verifying", () => {
-    dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
-    const certPath = path.join(dir, "server.pem");
-    writeFileSync(
-      certPath,
-      "-----BEGIN CERTIFICATE-----\nPIN\n-----END CERTIFICATE-----\n",
-    );
-
     expect(
       mapepireCaPemFromEnv({
-        DB2i_SERVER_CERT_FILE: certPath,
+        DB2i_SERVER_CERT_FILE: pemFile("server.pem", ENV_PEM),
       }),
-    ).toContain("PIN");
+    ).toBe(ENV_PEM);
+  });
+
+  it("loads a bundle of several certificates", () => {
+    const bundle = ENV_PEM + SOURCE_PEM;
+    expect(
+      mapepireCaPemFromEnv({ DB2i_CA_FILE: pemFile("bundle.pem", bundle) }),
+    ).toBe(bundle);
+  });
+
+  it("refuses an empty certificate file", () => {
+    expect(() =>
+      mapepireCaPemFromEnv({ DB2i_CA_FILE: pemFile("empty.pem", "") }),
+    ).toThrow(/DB2i_CA_FILE: .*does not hold a PEM certificate/);
+  });
+
+  it("refuses a file that is not a PEM certificate, naming the source field", () => {
+    expect(() =>
+      mapepireCaPem({ paths: { caFile: pemFile("junk.pem", "not a cert") } }),
+    ).toThrow(/ca-file: .*does not hold a PEM certificate/);
+  });
+
+  it("applies the env PEM to DB2i_HOST only when a host is given", () => {
+    const env = {
+      DB2i_HOST: "IBMI.example.com",
+      DB2i_CA_FILE: pemFile("ca.pem", ENV_PEM),
+    };
+
+    expect(mapepireCaPemFromEnv(env, "ibmi.example.com")).toBe(ENV_PEM);
+    expect(mapepireCaPemFromEnv(env, "other.example.com")).toBeUndefined();
+    expect(mapepireCaPemFromEnv(env)).toBe(ENV_PEM);
+  });
+
+  it("applies the env PEM to every host when DB2i_HOST is not set", () => {
+    expect(
+      mapepireCaPemFromEnv(
+        { DB2i_CA_FILE: pemFile("ca.pem", ENV_PEM) },
+        "other.example.com",
+      ),
+    ).toBe(ENV_PEM);
   });
 
   it("uses per-source ca-file and ignores env", () => {
-    dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
-    const envCa = path.join(dir, "env-ca.pem");
-    const sourceCa = path.join(dir, "source-ca.pem");
-    writeFileSync(
-      envCa,
-      "-----BEGIN CERTIFICATE-----\nENV\n-----END CERTIFICATE-----\n",
-    );
-    writeFileSync(
-      sourceCa,
-      "-----BEGIN CERTIFICATE-----\nSOURCE\n-----END CERTIFICATE-----\n",
-    );
-
     expect(
       mapepireCaPem({
-        paths: { caFile: sourceCa },
-        env: { DB2i_CA_FILE: envCa },
+        paths: { caFile: pemFile("source-ca.pem", SOURCE_PEM) },
+        env: { DB2i_CA_FILE: pemFile("env-ca.pem", ENV_PEM) },
       }),
-    ).toContain("SOURCE");
+    ).toBe(SOURCE_PEM);
   });
 
   it("uses source ca-file even when DB2i_SERVER_CERT_FILE is set", () => {
-    dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
-    const envCert = path.join(dir, "env-server.pem");
-    const sourceCa = path.join(dir, "source-ca.pem");
-    writeFileSync(
-      envCert,
-      "-----BEGIN CERTIFICATE-----\nENV_SERVER\n-----END CERTIFICATE-----\n",
-    );
-    writeFileSync(
-      sourceCa,
-      "-----BEGIN CERTIFICATE-----\nSOURCE_CA\n-----END CERTIFICATE-----\n",
-    );
-
     expect(
       mapepireCaPem({
-        paths: { caFile: sourceCa },
-        env: { DB2i_SERVER_CERT_FILE: envCert },
+        paths: { caFile: pemFile("source-ca.pem", SOURCE_PEM) },
+        env: { DB2i_SERVER_CERT_FILE: pemFile("env-server.pem", ENV_PEM) },
       }),
-    ).toContain("SOURCE_CA");
+    ).toBe(SOURCE_PEM);
   });
 
   it("does not inherit env PEM when source paths are both unset", () => {
-    dir = mkdtempSync(path.join(tmpdir(), "mapepire-tls-"));
-    const envCa = path.join(dir, "env-ca.pem");
-    writeFileSync(
-      envCa,
-      "-----BEGIN CERTIFICATE-----\nENV\n-----END CERTIFICATE-----\n",
-    );
-
     expect(
       mapepireCaPem({
         paths: {},
-        env: { DB2i_CA_FILE: envCa },
+        env: { DB2i_CA_FILE: pemFile("env-ca.pem", ENV_PEM) },
       }),
     ).toBeUndefined();
   });
