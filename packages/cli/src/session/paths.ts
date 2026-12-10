@@ -9,14 +9,19 @@
 import { createHash, createHmac, randomBytes } from "crypto";
 import {
   chmodSync,
+  existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "fs";
 import { homedir, userInfo } from "os";
 import path from "path";
+import { systemTrustFiles } from "../config/trust-files.js";
 import type { ResolvedSystem, SystemConfig } from "../config/types.js";
 
 /** The socket and log file of one session. */
@@ -108,21 +113,49 @@ export function queryTimeoutMs(config: SystemConfig): string {
 /**
  * A random secret of this OS user, in `~/.ibmi/run/secret` (mode 0600),
  * made on first use. Two commands that make it at once keep the first one.
+ *
+ * @throws if the secret is empty: the digest it keys would then be one that
+ *   anyone can test guessed passwords against.
  */
 function userSecret(): string {
-  const file = path.join(ensureRunDir(), "secret");
-  try {
-    return readFileSync(file, "utf8");
-  } catch {
+  const dir = ensureRunDir();
+  const file = path.join(dir, "secret");
+  if (!existsSync(file)) {
+    // Written in full under another name, then linked into place: a command
+    // that starts meanwhile never reads a secret that is still empty
+    const temp = path.join(
+      dir,
+      `secret.${process.pid}.${randomBytes(4).toString("hex")}`,
+    );
+    writeFileSync(temp, randomBytes(32).toString("hex"), {
+      mode: 0o600,
+      flag: "wx",
+    });
     try {
-      writeFileSync(file, randomBytes(32).toString("hex"), {
-        mode: 0o600,
-        flag: "wx",
-      });
+      linkSync(temp, file);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      // A file system without hard links: rename, where the last one wins
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        renameSync(temp, file);
+      }
+    } finally {
+      rmSync(temp, { force: true });
     }
-    return readFileSync(file, "utf8");
+  }
+  const secret = readFileSync(file, "utf8");
+  if (!secret) {
+    throw new Error(`${file} is empty. Remove it, then run the command again.`);
+  }
+  return secret;
+}
+
+/** When a file last changed: new content in the same file is a new session. */
+function changedAt(file: string): number {
+  try {
+    return statSync(file).mtimeMs;
+  } catch {
+    // No file, or one that the session host reports as unreadable
+    return 0;
   }
 }
 
@@ -137,13 +170,9 @@ function settingsDigest(
 ): string {
   const config = resolved.config;
   const keyPath = expandHome(config.sshKey ?? "");
-  let keyChanged = 0;
-  try {
-    // A new key in the same file is a new session
-    keyChanged = statSync(keyPath).mtimeMs;
-  } catch {
-    // The session host reports the unreadable key
-  }
+  const trust = systemTrustFiles(config);
+  const trustFile = trust.serverCertFile ?? trust.caFile;
+  const trustPath = trustFile ? path.resolve(expandHome(trustFile)) : "";
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -151,13 +180,15 @@ function settingsDigest(
         config.host.toLowerCase(),
         config.user.toUpperCase(),
         keyPath,
-        keyChanged,
+        changedAt(keyPath),
         config.sshHostKeySha256 ?? process.env.DB2i_SSH_HOST_KEY_SHA256 ?? null,
         sessionTechnique(config),
         process.env.DB2i_SSH_PORT ?? null,
         process.env.DB2i_JDBC_OPTIONS ?? null,
         config.port,
         config.ignoreUnauthorized,
+        trustPath,
+        changedAt(trustPath),
         // A changed password is a new session. The socket name ends up
         // readable by others (every user can list Windows named pipes), so
         // the password goes in only as a digest keyed with a secret of this

@@ -103,4 +103,16 @@ describe("config environment validation", () => {
       expect.stringContaining("MCP_SERVER_CONFIG"),
     );
   });
+
+  // The ibmi CLI imports the config before it sets DB2i_IGNORE_UNAUTHORIZED
+  // for the selected system, so the shell's values must not fail the schema.
+  it("keeps the environment when DB2i_IGNORE_UNAUTHORIZED=true meets a cert file", async () => {
+    vi.resetModules();
+    process.env.DB2i_IGNORE_UNAUTHORIZED = "true";
+    process.env.DB2i_CA_FILE = "/tmp/ca.pem";
+
+    const { environmentIsValid } = await import("../../src/config/index.js");
+
+    expect(environmentIsValid).toBe(true);
+  });
 });

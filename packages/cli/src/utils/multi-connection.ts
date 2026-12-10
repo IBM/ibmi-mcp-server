@@ -9,6 +9,7 @@ import type { ResolvedSystem } from "../config/types.js";
 import type { RequestContext } from "@ibm/ibmi-mcp-server/context";
 import { resolvePassword } from "../config/credentials.js";
 import { createCliContext, type CommandResult } from "./command-helpers.js";
+import { systemTrustFiles } from "../config/trust-files.js";
 
 /** Result from a single system in a multi-system execution. */
 export interface MultiSystemResult {
@@ -64,11 +65,16 @@ export async function executeMultiSystem(
   try {
     // Register each system as a named source
     for (const sys of systems) {
+      const trust = systemTrustFiles(sys.config);
       await mgr.registerSource(sys.name, {
         host: sys.config.host,
         user: sys.config.user,
         port: sys.config.port,
         "ignore-unauthorized": sys.config.ignoreUnauthorized,
+        ...(trust.serverCertFile
+          ? { "server-cert-file": trust.serverCertFile }
+          : {}),
+        ...(trust.caFile ? { "ca-file": trust.caFile } : {}),
         ...(sys.config.sshKey
           ? {
               "ssh-key": sys.config.sshKey,

@@ -21,13 +21,15 @@ Sources define database connections that your SQL tools use to execute queries a
 | `port` | integer | No | `8076` | Mapepire daemon port |
 | `ssh-key` | string | No | - | Path to an SSH private key. The source then connects over [SSH](#ssh-fields) and needs no password |
 | `ssh-host-key-sha256` | string | No | - | Expected SSH host key fingerprint of this host |
-| `ignore-unauthorized` | boolean | No | `false` | Accept self-signed SSL certs |
+| `ignore-unauthorized` | boolean | No | `false` | Accept any SSL certificate, including self-signed ones. Test systems only |
+| `server-cert-file` | string | No | - | PEM trust anchor for this source (hostname still checked). Without this or `ca-file`, Node's trust store is used (`DB2i_*_FILE` env PEMs apply only to the singleton / HTTP-auth pools). Not with `ca-file` or `ignore-unauthorized: true` |
+| `ca-file` | string | No | - | PEM CA bundle for this source (hostname checked). Without this or `server-cert-file`, Node's trust store is used (`DB2i_*_FILE` env PEMs apply only to the singleton / HTTP-auth pools). Not with `server-cert-file` or `ignore-unauthorized: true` |
 | `jdbc-options` | object | No | `{}` | JDBC connection options passed to the mapepire driver (libraries, naming, date format, etc.) |
 
 ---
 
 <Note>
-**With the built-in IBM i sign-on** (`MCP_AUTH_MODE=oauth` without `OAUTH_ISSUER_URL`) every tool runs on the connection of the user who calls it. A source's `user` and `password` are ignored (variables they reference need not be set), its `host` must be `DB2i_HOST`, its `port`, `ignore-unauthorized`, `ssh-key` and `ssh-host-key-sha256` are not used, and a source that sets `jdbc-options` stops startup. `${VAR}` is replaced only for `DB2i_HOST` and `DB2i_PORT`: any other variable in a tool file, outside a source's `user` and `password`, stops startup. See [YAML Tools](/server-config/oauth-reference#yaml-tools).
+**With the built-in IBM i sign-on** (`MCP_AUTH_MODE=oauth` without `OAUTH_ISSUER_URL`) every tool runs on the connection of the user who calls it. A source's `user` and `password` are ignored (variables they reference need not be set), its `host` must be `DB2i_HOST`, its `port`, `ignore-unauthorized`, `server-cert-file`, `ca-file`, `ssh-key` and `ssh-host-key-sha256` are not used, and a source that sets `jdbc-options` stops startup. `${VAR}` is replaced only for `DB2i_HOST` and `DB2i_PORT`: any other variable in a tool file, outside a source's `user` and `password`, stops startup. See [YAML Tools](/server-config/oauth-reference#yaml-tools).
 </Note>
 
 ## Basic Source Configuration
@@ -141,6 +143,8 @@ These fields have sensible defaults and can be omitted for most configurations. 
 |-------|------|---------|-------------|
 | `port` | integer | `8076` | Port number where Mapepire daemon listens |
 | `ignore-unauthorized` | boolean | `false` | Accept self-signed SSL certificates |
+| `server-cert-file` | string | - | PEM trust anchor for this source (hostname still checked) |
+| `ca-file` | string | - | PEM CA bundle for this source (hostname checked) |
 | `jdbc-options` | object | `{}` | JDBC connection options forwarded to the mapepire driver |
 | `ssh-key` | string | - | Path to an SSH private key (absolute, or starting with `~/`) |
 | `ssh-host-key-sha256` | string | - | Expected SSH host key fingerprint (`SHA256:<base64>` or 64 hex chars) |
@@ -206,7 +210,7 @@ Setting `DB2i_SSH_KEY` in the environment gives every source without `ssh-key` t
   </Tab>
 
   <Tab title="SSL Configuration">
-    **Production (valid certificates):**
+    **Production (Node.js trust store or public CA):**
     ```yaml
     sources:
       ibmi-production:
@@ -214,10 +218,10 @@ Setting `DB2i_SSH_KEY` in the environment gives every source without `ssh-key` t
         user: ${PROD_DB2i_USER}
         password: ${PROD_DB2i_PASS}
         port: 8076
-        ignore-unauthorized: false  # Require valid certs
+        ignore-unauthorized: false  # Node.js trust store
     ```
 
-    **Development (self-signed certificates):**
+    **Self-signed Mapepire (per-source trust material):**
     ```yaml
     sources:
       ibmi-dev:
@@ -225,13 +229,32 @@ Setting `DB2i_SSH_KEY` in the environment gives every source without `ssh-key` t
         user: ${DEV_DB2i_USER}
         password: ${DEV_DB2i_PASS}
         port: 8076
-        ignore-unauthorized: true  # Allow self-signed
+        ignore-unauthorized: false
+        ca-file: /etc/ibmi-mcp/dev-ca.crt
+      ibmi-other:
+        host: other.example.com
+        user: ${OTHER_DB2i_USER}
+        password: ${OTHER_DB2i_PASS}
+        port: 8076
+        ignore-unauthorized: false
+        server-cert-file: /etc/ibmi-mcp/other-mapepire.crt
     ```
 
-    `ignore-unauthorized` must be a YAML boolean (`true` or `false`). It cannot come from `${VAR}`: an interpolated value is always a string, and the load fails.
+    **Test systems only (skip verification):**
+    ```yaml
+    sources:
+      ibmi-dev:
+        host: ${DEV_DB2i_HOST}
+        user: ${DEV_DB2i_USER}
+        password: ${DEV_DB2i_PASS}
+        port: 8076
+        ignore-unauthorized: true
+    ```
+
+    `ignore-unauthorized` must be a YAML boolean (`true` or `false`). It cannot come from `${VAR}`: an interpolated value is always a string, and the load fails. `ca-file` / `server-cert-file` apply only to that source; sources without them use Node's trust store and do not inherit `DB2i_CA_FILE` / `DB2i_SERVER_CERT_FILE` (those env PEMs are for the singleton and HTTP-auth pools). On the pool path both PEMs are trust anchors with hostname verification still on (not the built-in sign-on pin).
 
     <Warning>
-    **Production Security**: Only use `ignore-unauthorized: true` in development. Production must use valid SSL certificates with `ignore-unauthorized: false`.
+    **Production Security**: Only use `ignore-unauthorized: true` in development. Prefer a trusted certificate or an explicit `ca-file` / `server-cert-file` when verifying.
     </Warning>
   </Tab>
 </Tabs>

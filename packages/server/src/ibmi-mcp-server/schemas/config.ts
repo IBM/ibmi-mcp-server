@@ -114,7 +114,23 @@ export const SourceConfigSchema = z
     "ignore-unauthorized": z
       .boolean()
       .optional()
-      .describe("Whether to ignore unauthorized SSL certificates"),
+      .describe(
+        "Skip Mapepire TLS verification (default false). Prefer ca-file / server-cert-file, or a certificate Node.js trusts",
+      ),
+    "server-cert-file": z
+      .string()
+      .min(1, "server-cert-file cannot be empty")
+      .optional()
+      .describe(
+        "PEM file used as the Mapepire TLS trust anchor for this source (hostname still checked). Sources without this or ca-file use Node's trust store; DB2i_SERVER_CERT_FILE / DB2i_CA_FILE apply only to the singleton and HTTP-auth pools. Not together with ca-file or ignore-unauthorized: true",
+      ),
+    "ca-file": z
+      .string()
+      .min(1, "ca-file cannot be empty")
+      .optional()
+      .describe(
+        "PEM CA bundle for Mapepire TLS for this source (hostname checked). Sources without this or server-cert-file use Node's trust store; DB2i_SERVER_CERT_FILE / DB2i_CA_FILE apply only to the singleton and HTTP-auth pools. Not together with server-cert-file or ignore-unauthorized: true",
+      ),
     // `.passthrough()` lets any JDBCOption flow through without enumerating
     // 60+ properties in Zod. Tradeoff: typos (e.g., `librarys`) pass
     // validation and are silently forwarded to mapepire. Intentional — an
@@ -152,6 +168,25 @@ export const SourceConfigSchema = z
         path: ["password"],
         message:
           "A source needs a password, or an SSH key (ssh-key on the source, or DB2i_SSH_KEY in the environment)",
+      });
+    }
+    if (source["server-cert-file"] && source["ca-file"]) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ca-file"],
+        message:
+          "Set server-cert-file (trust anchor PEM) or ca-file (CA bundle), not both",
+      });
+    }
+    if (
+      source["ignore-unauthorized"] === true &&
+      (source["server-cert-file"] || source["ca-file"])
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ignore-unauthorized"],
+        message:
+          "ignore-unauthorized: true turns verification off; remove server-cert-file / ca-file, or set ignore-unauthorized: false",
       });
     }
   })

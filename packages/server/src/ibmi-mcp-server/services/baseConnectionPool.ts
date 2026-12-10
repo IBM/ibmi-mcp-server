@@ -13,7 +13,7 @@ import pkg, {
   QueryMetaData,
 } from "@ibm/mapepire-js";
 import type { JDBCOptions } from "@ibm/mapepire-js";
-const { Pool, getRootCertificate } = pkg;
+const { Pool } = pkg;
 import { ErrorHandler, logger } from "@/utils/internal/index.js";
 import {
   requestContextService,
@@ -182,7 +182,18 @@ export interface PoolConnectionConfig {
   user: string;
   password: string;
   port?: number;
+  /**
+   * When true, Mapepire TLS certificate verification is skipped. Default:
+   * false (verify). Prefer an explicit pin/CA via {@link ca} for self-signed
+   * daemons instead of disabling verification.
+   */
   ignoreUnauthorized?: boolean;
+  /**
+   * PEM trust material for Mapepire TLS when verifying (`ignoreUnauthorized`
+   * is not true). From `DB2i_SERVER_CERT_FILE` or `DB2i_CA_FILE`. When omitted,
+   * Node's trust store is used. Never populated by fetching the live peer.
+   */
+  ca?: string;
   maxSize?: number;
   startingSize?: number;
   /**
@@ -289,18 +300,27 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     poolConfig: PoolConnectionConfig,
     context: RequestContext,
   ): Promise<DaemonServer> {
+    const ignoreUnauthorized = poolConfig.ignoreUnauthorized ?? false;
     const server: DaemonServer = {
       host: poolConfig.host,
       port: poolConfig.port,
       user: poolConfig.user,
       password: poolConfig.password,
-      rejectUnauthorized: !(poolConfig.ignoreUnauthorized ?? true),
+      rejectUnauthorized: !ignoreUnauthorized,
     };
 
-    // Get SSL certificate if needed
-    if (!(poolConfig.ignoreUnauthorized ?? true)) {
-      logger.debug(context, "Fetching SSL certificate for secure connection");
-      server.ca = await getRootCertificate(server);
+    if (!ignoreUnauthorized && poolConfig.ca) {
+      // Explicit pin/CA only — never trust a certificate fetched from the peer.
+      server.ca = poolConfig.ca;
+      logger.debug(
+        context,
+        "Using configured PEM for Mapepire TLS verification",
+      );
+    } else if (!ignoreUnauthorized) {
+      logger.debug(
+        context,
+        "Verifying Mapepire TLS with Node.js trust store (no custom CA)",
+      );
     }
 
     return server;
@@ -486,7 +506,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
             ? ssh.port
             : (poolState.config.port ?? DEFAULT_MAPEPIRE_PORT),
           user: poolState.config.user.substring(0, 3) + "***",
-          ignoreUnauthorized: poolState.config.ignoreUnauthorized ?? true,
+          ignoreUnauthorized: poolState.config.ignoreUnauthorized ?? false,
           // Intentionally logging only `libraries`: other JDBCOptions fields
           // (e.g., "key ring password", "proxy server") may contain sensitive
           // values. Revisit if we add structured redaction for the full

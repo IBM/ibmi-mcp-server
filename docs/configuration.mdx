@@ -614,15 +614,21 @@ The built-in sign-on also needs `DB2i_HOST`, refuses `DB2i_PASS` and `DB2i_SSH_K
 | `DB2i_USER` | IBM i user profile | (none) | `MYUSER` | Service account: all SQL runs as this profile, including under OAuth |
 | `DB2i_PASS` | IBM i user password | (none) | `mypassword` | Never commit to version control |
 | `DB2i_PORT` | Mapepire daemon port | `8076` | `8076` | Empty or unset also defaults to `8076` |
-| `DB2i_IGNORE_UNAUTHORIZED` | Skip TLS certificate verification | `true` | `false` | ⚠️ **High Risk**: Set `false` in production |
+| `DB2i_IGNORE_UNAUTHORIZED` | Skip TLS certificate verification | `false` | `true` | ⚠️ **High Risk**: `true` accepts any certificate. Test systems only |
 | `DB2i_JDBC_OPTIONS` | Mapepire JDBC options ([syntax](#db2i-jdbc-options-env-var)) | (none) | `naming=system;date format=iso` | `key ring password` redacted from logs |
 
 <Warning>
-**Security Alert**: `DB2i_IGNORE_UNAUTHORIZED=true` disables TLS certificate verification, making connections vulnerable to man-in-the-middle attacks.
+**Security Alert**: `DB2i_IGNORE_UNAUTHORIZED=true` disables TLS certificate verification, making connections vulnerable to man-in-the-middle attacks. Certificates are verified by default.
 
 **Use this setting:**
 - ✅ Development with self-signed Mapepire certificates
 - ❌ Production environments (use proper TLS certificates)
+
+**Upgrading:** earlier versions defaulted to `true`. A setup with a self-signed Mapepire certificate that left the variable unset now fails to connect until it sets `DB2i_IGNORE_UNAUTHORIZED=true` (test systems only), supplies trust material with `DB2i_SERVER_CERT_FILE` or `DB2i_CA_FILE` (or per-source YAML `server-cert-file` / `ca-file`), or installs a certificate Node.js trusts. The same applies to the `ignore-unauthorized` field of YAML sources, which now defaults to `false`. Verify mode does not download and trust the peer's certificate automatically.
+
+**IBM i HTTP auth and several hosts:** when `DB2i_HOST` is set, the PEM file applies only to sign-ons to that host, and the other hosts in `IBMI_AUTH_ALLOWED_HOSTS` are verified against the Node.js trust store. Without `DB2i_HOST` the PEM file applies to every allowed host, so it must be able to verify all of them.
+
+**Pool vs built-in sign-on:** For the service-account pool, YAML sources, and deprecated IBM i HTTP auth, both PEM files are Mapepire `ca` trust anchors and **hostname verification stays on**. Prefer `DB2i_CA_FILE` / `ca-file`, or a certificate whose SAN/CN matches `DB2i_HOST` / the source `host`. Built-in IBM i sign-on treats `DB2i_SERVER_CERT_FILE` as an **exact certificate pin** (hostname not checked) — that pin behavior is not available on the Mapepire pool path.
 </Warning>
 
 <Tabs>
@@ -648,7 +654,7 @@ The built-in sign-on also needs `DB2i_HOST`, refuses `DB2i_PASS` and `DB2i_SSH_K
 </Tabs>
 
 <Note>
-**With the built-in IBM i sign-on** only `DB2i_HOST`, `DB2i_PORT` and `DB2i_JDBC_OPTIONS` are used. `DB2i_PASS` and `DB2i_SSH_KEY` stop startup and `DB2i_USER` is ignored. The Mapepire certificate is verified against `DB2i_SERVER_CERT_FILE`, `DB2i_CA_FILE` or Node.js's trust store, unless `DB2i_IGNORE_UNAUTHORIZED=true` is set explicitly: users' passwords are then sent to a server whose identity is not checked, and a warning is logged at startup. The default of `true` in the table above does not apply to this mode, and `DB2i_IGNORE_UNAUTHORIZED=true` together with either certificate file stops startup (see [OAuth Settings](#oauth-settings)). `DB2i_HOST` must be a host name or an IPv4 address. `DB2i_JDBC_OPTIONS` may hold only `naming`, `libraries`, `date format`, `date separator`, `time format`, `time separator`, `decimal separator`, `transaction isolation` and `access`; the server adds `prompt=false` itself.
+**With the built-in IBM i sign-on** only `DB2i_HOST`, `DB2i_PORT` and `DB2i_JDBC_OPTIONS` are used. `DB2i_PASS` and `DB2i_SSH_KEY` stop startup and `DB2i_USER` is ignored. The Mapepire certificate is verified against `DB2i_SERVER_CERT_FILE`, `DB2i_CA_FILE` or Node.js's trust store, unless `DB2i_IGNORE_UNAUTHORIZED=true` is set explicitly: users' passwords are then sent to a server whose identity is not checked, and a warning is logged at startup. `DB2i_IGNORE_UNAUTHORIZED=true` together with either certificate file stops startup (see [OAuth Settings](#oauth-settings)). `DB2i_HOST` must be a host name or an IPv4 address. `DB2i_JDBC_OPTIONS` may hold only `naming`, `libraries`, `date format`, `date separator`, `time format`, `time separator`, `decimal separator`, `transaction isolation` and `access`; the server adds `prompt=false` itself.
 </Note>
 
 <Note>

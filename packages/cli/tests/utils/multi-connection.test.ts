@@ -94,6 +94,29 @@ describe("executeMultiSystem", () => {
     );
   });
 
+  it("should register a system's caFile as the source's ca-file", async () => {
+    const dev = makeSystem("dev", "dev400.com");
+    dev.config.ignoreUnauthorized = false;
+    dev.config.caFile = "/etc/ibmi/dev-ca.pem";
+
+    await executeMultiSystem(
+      [dev, makeSystem("prod", "prod400.com")],
+      async () => ({
+        data: [],
+        meta: { rowCount: 0 },
+      }),
+    );
+
+    expect(mockRegisterSource).toHaveBeenCalledWith(
+      "dev",
+      expect.objectContaining({ "ca-file": "/etc/ibmi/dev-ca.pem" }),
+    );
+    expect(mockRegisterSource).toHaveBeenCalledWith(
+      "prod",
+      expect.not.objectContaining({ "ca-file": expect.anything() }),
+    );
+  });
+
   it("should register an SSH system with its key and no password", async () => {
     const { resolvePassword } = await import("../../src/config/credentials.js");
     const dev = makeSystem("dev", "dev400.com");

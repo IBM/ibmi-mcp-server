@@ -19,6 +19,7 @@ import {
   BaseConnectionPool,
   PoolConnectionConfig,
 } from "./baseConnectionPool.js";
+import { mapepireCaPemFromEnv } from "../utils/mapepirePoolTls.js";
 
 // Singleton identifier for the IBM i connection pool
 const IBM_I_POOL_ID = Symbol("ibmi-singleton-pool");
@@ -115,6 +116,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
       }
 
       const { host, port, user, password, ignoreUnauthorized } = config.db2i;
+      const ca = mapepireCaPemFromEnv();
 
       logger.info(
         {
@@ -123,9 +125,20 @@ export class IBMiConnectionPool extends BaseConnectionPool<
           port,
           user: user.substring(0, 3) + "***", // Mask username for security
           ignoreUnauthorized,
+          hasCustomCa: Boolean(ca),
         },
         "Initializing IBM i connection pool",
       );
+
+      if (ignoreUnauthorized) {
+        logger.warning(
+          context,
+          "DB2i_IGNORE_UNAUTHORIZED disables Mapepire TLS verification: " +
+            "credentials and SQL may be sent to an unverified peer. Set " +
+            "DB2i_SERVER_CERT_FILE or DB2i_CA_FILE to verify, or use a " +
+            "certificate Node.js trusts.",
+        );
+      }
 
       // Convert config to pool connection config
       const poolConfig: PoolConnectionConfig = {
@@ -134,6 +147,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
         user,
         password,
         ignoreUnauthorized,
+        ...(ca ? { ca } : {}),
         ...this.poolSize,
         ...(config.db2i.jdbcOptions
           ? { jdbcOptions: config.db2i.jdbcOptions }

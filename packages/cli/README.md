@@ -162,7 +162,7 @@ ibmi system disconnect dev                # close the session of dev (--all for 
 ibmi system config-path                   # show config file locations
 ```
 
-`system add` does not verify the server's TLS certificate unless `--verify-tls` is given (it stores `ignoreUnauthorized: false`). `system show` reports this as `verifyTls`, and `system list` as the `VERIFY_TLS` column.
+`system add` verifies the server's TLS certificate unless `--no-verify-tls` is given (it then stores `ignoreUnauthorized: true`; `--verify-tls` is the default and stores `ignoreUnauthorized: false`). `system show` reports this as `verifyTls`, and `system list` as the `VERIFY_TLS` column. For a self-signed or privately issued Mapepire certificate, `--ca-file <path>` stores `caFile`: the PEM file (a CA bundle or the server's own certificate) that this system's certificate is verified against.
 
 ### `ibmi config show` — Inspect Configuration
 

@@ -17,7 +17,7 @@ describe("SystemConfigSchema", () => {
       expect(result.data.readOnly).toBe(false);
       expect(result.data.timeout).toBe(60);
       expect(result.data.maxRows).toBe(5000);
-      expect(result.data.ignoreUnauthorized).toBe(true);
+      expect(result.data.ignoreUnauthorized).toBe(false);
     }
   });
 
@@ -81,6 +81,15 @@ describe("SystemConfigSchema", () => {
       sshTechnique: "cli",
       keepSession: false,
     });
+  });
+
+  it("should accept caFile, but not together with ignoreUnauthorized: true", () => {
+    const system = { host: "h.example.com", user: "U", caFile: "/ca.pem" };
+    expect(SystemConfigSchema.safeParse(system).success).toBe(true);
+    expect(
+      SystemConfigSchema.safeParse({ ...system, ignoreUnauthorized: true })
+        .success,
+    ).toBe(false);
   });
 
   it("should reject an unknown SSH technique and an empty key", () => {
