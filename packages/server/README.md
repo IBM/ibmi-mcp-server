@@ -356,7 +356,7 @@ npx -y @ibm/ibmi-mcp-server@latest --help
 
 ### Remote Server Setup
 
-For a remote server shared by several users, use **OAuth** (`MCP_AUTH_MODE=oauth`). It has two flavours, selected by `OAUTH_ISSUER_URL`. This setup needs 0.7.0 or later; until 0.7.0 is stable, use `@next`.
+For a remote server shared by several users, use **OAuth** (`MCP_AUTH_MODE=oauth`). It has two flavours, selected by `OAUTH_ISSUER_URL`.
 
 - **Unset: built-in IBM i sign-on (recommended).** The server is its own authorization server. Users sign on with their IBM i user profile at a page it serves, and SQL runs as that user. See [Built-in IBM i Sign-On](#built-in-ibm-i-sign-on).
 - **Set: external authorization server.** The server verifies access tokens issued by your identity provider; it does not issue tokens itself. All SQL runs as the `DB2i_USER` service account; the token only identifies the caller. See [OAuth Authentication](#oauth-authentication).
@@ -1265,7 +1265,7 @@ Configuration for HTTP transport mode, including network settings and CORS. The 
 | `MCP_ALLOWED_HOSTS` | Comma-separated `Host` header allowlist (extends the always-allowed loopback set); `*` disables Host checking only, not Origin checking | None (loopback only) | No |
 | `MCP_ALLOW_UNAUTHENTICATED_HTTP` | Explicitly permit unauthenticated HTTP on a non-loopback bind with IBM i credentials present | `false` | No |
 | `MCP_TRUSTED_PROXIES` | Comma-separated IP addresses or CIDR ranges of the reverse proxies in front of the server. `X-Forwarded-For` and `X-Forwarded-Proto` are believed only from those peers; the client address is the right-most `X-Forwarded-For` hop that is not in the list. Without it those headers are ignored | (none) | No |
-| `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` | PEM certificate and private key. With both set the server listens with HTTPS, in every auth mode. This needs 0.7.0 or later; until 0.7.0 is stable, use `@next` | (none) | No |
+| `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` | PEM certificate and private key. With both set the server listens with HTTPS, in every auth mode. | (none) | No |
 
 **Examples:**
 ```bash
@@ -1403,7 +1403,7 @@ Full guide: [docs/server-config/oauth.mdx](../../docs/server-config/oauth.mdx).
 
 ### Built-in IBM i Sign-On
 
-Used when `MCP_AUTH_MODE=oauth` and `OAUTH_ISSUER_URL` is **not** set. The server is then its own OAuth 2.1 authorization server: a client is sent to a sign-in page this server serves, the user types an IBM i user profile and password there, and every tool (built-in and YAML) runs its SQL on a Mapepire connection signed on as that user. There is no service account in this mode. It needs 0.7.0 or later; until 0.7.0 is stable, use `@next`.
+Used when `MCP_AUTH_MODE=oauth` and `OAUTH_ISSUER_URL` is **not** set. The server is then its own OAuth 2.1 authorization server: a client is sent to a sign-in page this server serves, the user types an IBM i user profile and password there, and every tool (built-in and YAML) runs its SQL on a Mapepire connection signed on as that user. There is no service account in this mode.
 
 ```bash
 MCP_TRANSPORT_TYPE=http
@@ -1525,7 +1525,7 @@ Configuration for connecting to IBM i Db2 for i databases via Mapepire.
 2. Authenticates using `DB2i_USER` and `DB2i_PASS`
 3. Executes SQL tools through authenticated connection pool
 
-**SSH instead of the Mapepire daemon:** A connection uses SSH when it has an SSH key, and SSH authenticates with the key only (no password is sent). SSH needs 0.7.0 or later; until 0.7.0 is stable, use `@next`. With no key set, nothing changes.
+**SSH instead of the Mapepire daemon:** A connection uses SSH when it has an SSH key, and SSH authenticates with the key only (no password is sent). With no key set, nothing changes.
 
 | Variable | Description | Default |
 |----------|-------------|---------|

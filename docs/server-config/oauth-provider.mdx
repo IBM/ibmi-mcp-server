@@ -11,10 +11,6 @@ In this example the provider's issuer is `https://auth.example.com`, the server 
 Every person's SQL runs as the `DB2i_USER` service account. The token says who is calling, but it never reaches the IBM i. Give `MCPSVC` only the authority that everyone who can sign in may use. To run SQL as each person, use [IBM i sign-on](/server-config/oauth-ibmi-signon) instead.
 </Warning>
 
-<Note>
-This page needs version 0.7.0 or later. Until it is released as stable, use `@next` in place of `@latest`.
-</Note>
-
 ## What you need
 
 - An OAuth 2.1 or OpenID Connect provider that issues **JWT** access tokens signed with an asymmetric algorithm (RS256, ES256, EdDSA, …).

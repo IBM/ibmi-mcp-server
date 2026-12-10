@@ -110,10 +110,6 @@ Do not set `MCP_HTTP_HOST=127.0.0.1` for a container. Docker and Podman forward 
 
 With `MCP_AUTH_MODE=oauth` and no `OAUTH_ISSUER_URL`, users sign on with their IBM i user profile and the container holds no service account password. Read [Built-in IBM i Sign-On](/server-config/oauth-ibmi-signon) first; this section covers what is specific to a container.
 
-<Note>
-This section needs version 0.7.0 or later. Until it is released as stable, use the image tag `v0.7.0-beta.0` in place of `latest`.
-</Note>
-
 A container binds `0.0.0.0`, and in this mode the server does not listen for passwords in clear on a network interface. Give it its own TLS listener by mounting a certificate and key:
 
 ```bash
@@ -157,10 +153,10 @@ Images are published to [GitHub Container Registry](https://github.com/IBM/ibmi-
 | Tag | Platforms |
 |-----|-----------|
 | `ghcr.io/ibm/ibmi-mcp-server:latest` | amd64, arm64, ppc64le |
-| `ghcr.io/ibm/ibmi-mcp-server:v0.6.2` | amd64, arm64, ppc64le, pinned to a release |
-| `ghcr.io/ibm/ibmi-mcp-server:amd64-v0.6.2` | x86-64 only |
-| `ghcr.io/ibm/ibmi-mcp-server:arm64-v0.6.2` | ARM 64-bit only (Apple Silicon, ARM cloud instances) |
-| `ghcr.io/ibm/ibmi-mcp-server:ppc64le-v0.6.2` | IBM Power (little-endian) only |
+| `ghcr.io/ibm/ibmi-mcp-server:v0.7.0` | amd64, arm64, ppc64le, pinned to a release |
+| `ghcr.io/ibm/ibmi-mcp-server:amd64-v0.7.0` | x86-64 only |
+| `ghcr.io/ibm/ibmi-mcp-server:arm64-v0.7.0` | ARM 64-bit only (Apple Silicon, ARM cloud instances) |
+| `ghcr.io/ibm/ibmi-mcp-server:ppc64le-v0.7.0` | IBM Power (little-endian) only |
 
 <Tip>
 Running on **IBM Power Systems**? Use the `ppc64le` image to run the MCP server natively on the same hardware as your IBM i partition — no emulation overhead.

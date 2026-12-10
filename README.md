@@ -62,7 +62,7 @@ The MCP Server enables AI agents to execute SQL queries on IBM i systems through
 ### Quick Start
 
 **Prerequisites:**
-- [Mapepire](#setup-mapepire) running on IBM i (port 8076), or installed there and reached [over SSH](./docs/configuration.mdx#ssh-transport) with a key. SSH needs 0.7.0 or later; until 0.7.0 is stable, use `@next`
+- [Mapepire](#setup-mapepire) running on IBM i (port 8076), or installed there and reached [over SSH](./docs/configuration.mdx#ssh-transport) with a key.
 - Node.js 22.17+ installed
 
 **Get Started:**
