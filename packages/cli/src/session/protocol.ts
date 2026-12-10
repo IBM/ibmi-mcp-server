@@ -1,7 +1,8 @@
 /**
  * @fileoverview Messages between a CLI command and the session host of a
  * system: one JSON object per line over the session socket. No key,
- * passphrase or password is ever sent.
+ * passphrase or password is ever sent over it (a password reaches a new
+ * session host once, on its standard input).
  *
  * @module cli/session/protocol
  */
@@ -13,7 +14,10 @@ export interface SessionInfo {
   system: string;
   host: string;
   user: string;
-  technique: "tcp" | "cli";
+  /** `ssh`, or `mapepire` for the Mapepire daemon. */
+  transport: "ssh" | "mapepire";
+  /** JDBC technique of an SSH session. */
+  technique?: "tcp" | "cli";
   pid: number;
   version: string;
   state: "starting" | "open";

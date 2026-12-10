@@ -22,6 +22,8 @@ describe("connectSystem", () => {
       timeout: 60,
       maxRows: 5000,
       ignoreUnauthorized: true,
+      // These tests cover the DB2i_* variables, not the session
+      keepSession: false,
     },
     source: "flag",
   };
@@ -121,7 +123,9 @@ describe("connectSystem", () => {
     });
 
     it("gives no file to an SSH system", async () => {
-      const { systemTrustFiles } = await loadWithShellCaFile();
+      await loadWithShellCaFile();
+      const { systemTrustFiles } =
+        await import("../../src/config/trust-files.js");
       expect(
         systemTrustFiles({ ...verifyingSystem.config, sshKey: "~/.ssh/id" }),
       ).toEqual({});

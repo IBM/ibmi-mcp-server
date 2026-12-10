@@ -1,5 +1,5 @@
 /**
- * @fileoverview The command side of an SSH session: open the session of a
+ * @fileoverview The command side of a session: open the session of a
  * system (starting its session host when there is none), send statements to
  * it, and list or close sessions.
  *
@@ -18,6 +18,7 @@ import type {
   ServiceQueryExecutor,
 } from "@ibm/ibmi-mcp-server/services";
 import type { ResolvedSystem } from "../config/types.js";
+import { expandEnvVars } from "../config/credentials.js";
 import { getVersion } from "../version.js";
 import {
   ensurePrivateDir,
@@ -103,36 +104,71 @@ async function waitForListen(
 }
 
 /**
- * Starts the session host of a system as a detached process.
+ * Tells whether a session host process has exited. `kill` ends one that is
+ * still running.
+ */
+export type SessionHostHandle = (() => boolean) & { kill?: () => void };
+
+/**
+ * Starts the session host of a system as a detached process. The password of
+ * a Mapepire system goes to it on its standard input, never in its
+ * environment or arguments, where other processes could read it.
  *
  * @returns a function that tells whether the process has exited.
  */
 export function spawnSessionHost(
   resolved: ResolvedSystem,
   files: SessionFiles,
-): () => boolean {
+  password?: string,
+): SessionHostHandle & { kill: () => void } {
   const entry = fileURLToPath(new URL("../index.js", import.meta.url));
-  // The password is never used over SSH, so it does not go to the host
+  // The config password may be an unexpanded ${VAR}; the host gets the
+  // resolved one on stdin instead
   const config = { ...resolved.config, password: undefined };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    [SESSION_ENV.system]: JSON.stringify({ ...resolved, config }),
+    [SESSION_ENV.socket]: files.socket,
+    [SESSION_ENV.log]: files.log,
+    // The session host has its own idle timeout
+    MCP_POOL_IDLE_TIMEOUT_MS: "0",
+  };
+  // The environment of a process stays readable for its whole life (ps eww),
+  // so the long-lived host gets no variable that holds the password: not
+  // DB2i_PASS, which connectSystem has set, nor one a ${VAR} in the config
+  // named (the config loader has already expanded it, so match the value)
+  delete env.DB2i_PASS;
+  if (password) {
+    for (const name of Object.keys(env)) {
+      if (env[name] === password) delete env[name];
+    }
+  }
   const child = spawn(process.execPath, [entry, "session-host"], {
     detached: true,
-    stdio: "ignore",
+    stdio: [password ? "pipe" : "ignore", "ignore", "ignore"],
     windowsHide: true,
-    env: {
-      ...process.env,
-      [SESSION_ENV.system]: JSON.stringify({ ...resolved, config }),
-      [SESSION_ENV.socket]: files.socket,
-      [SESSION_ENV.log]: files.log,
-      // The session host has its own idle timeout
-      MCP_POOL_IDLE_TIMEOUT_MS: "0",
-    },
+    env,
   });
   let exited = false;
   child.once?.("exit", () => {
     exited = true;
   });
+  // The OS refused the new process (EAGAIN, EACCES). Without a listener the
+  // error would end the command, which can connect in its own process
+  child.once?.("error", () => {
+    exited = true;
+  });
+  if (password && child.stdin) {
+    // A host that exits before reading reports why in its log
+    child.stdin.on("error", () => {});
+    child.stdin.end(password);
+  }
   child.unref();
-  return () => exited;
+  return Object.assign(() => exited, {
+    kill: () => {
+      if (!exited) child.kill();
+    },
+  });
 }
 
 export interface OpenSessionOptions {
@@ -143,13 +179,28 @@ export interface OpenSessionOptions {
   spawnHost?: (
     resolved: ResolvedSystem,
     files: SessionFiles,
-  ) => (() => boolean) | void;
+    password?: string,
+  ) => SessionHostHandle | void;
+  /** The password of a Mapepire system. `undefined` for an SSH system. */
+  password?: string;
+  /** How long to wait for a new session host to listen. Default: 15 s. */
+  listenTimeoutMs?: number;
+}
+
+/**
+ * No session host could be reached: its directory is not usable, or the
+ * host never listened. No host has tried to sign on, so the command can
+ * connect in its own process instead.
+ */
+export class SessionUnavailableError extends Error {
+  override name = "SessionUnavailableError";
 }
 
 /**
  * Opens the session of a system: connects to its session host, or starts
  * one and waits until it has connected to the IBM i.
  *
+ * @throws {SessionUnavailableError} when no session host could be reached.
  * @throws the error of the connection when the session host could not
  *   connect, as an `McpError`.
  */
@@ -158,11 +209,18 @@ export async function connectSession(
   options: OpenSessionOptions = {},
 ): Promise<SessionClient> {
   const spawnHost = options.spawnHost ?? spawnSessionHost;
-  ensureRunDir();
-  const files = sessionFiles(resolved, getVersion());
-  if (process.platform !== "win32")
-    ensurePrivateDir(path.dirname(files.socket));
+  let files: SessionFiles;
+  try {
+    ensureRunDir();
+    files = sessionFiles(resolved, getVersion(), options.password);
+    if (process.platform !== "win32")
+      ensurePrivateDir(path.dirname(files.socket));
+  } catch (error) {
+    throw new SessionUnavailableError((error as Error).message);
+  }
 
+  let reached = false;
+  let spawnError: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const attempt = await connectOrCode(files.socket);
     let socket = "socket" in attempt ? attempt.socket : undefined;
@@ -178,12 +236,29 @@ export async function connectSession(
         rmSync(files.socket, { force: true });
       }
       if (process.stderr.isTTY) {
-        process.stderr.write(`Opening an SSH session to ${resolved.name}…\n`);
+        process.stderr.write(`Opening a session to ${resolved.name}…\n`);
       }
-      const hostExited = spawnHost(resolved, files) ?? (() => false);
-      socket = await waitForListen(files.socket, LISTEN_TIMEOUT_MS, hostExited);
-      if (!socket) break;
+      let host: SessionHostHandle;
+      try {
+        host = spawnHost(resolved, files, options.password) ?? (() => false);
+      } catch (error) {
+        // The OS refused the new process (EPERM in a sandbox)
+        spawnError = (error as Error).message;
+        break;
+      }
+      socket = await waitForListen(
+        files.socket,
+        options.listenTimeoutMs ?? LISTEN_TIMEOUT_MS,
+        host,
+      );
+      if (!socket) {
+        // A host that is only slow would still sign on, after this command
+        // has connected in its own process with the same credentials
+        host.kill?.();
+        break;
+      }
     }
+    reached = true;
 
     const reader = readMessages<HostMessage>(socket);
     const reply = await new Promise<HostMessage | undefined>((resolve) => {
@@ -209,11 +284,10 @@ export async function connectSession(
     // The host closed before it answered: start a new one once
   }
 
-  const reason = lastLogLine(files.log);
-  throw await toError({
-    code: -32000,
-    message: `Could not open an SSH session for system "${resolved.name}"${reason ? `: ${reason}` : ""}. Log: ${files.log}`,
-  });
+  const reason = spawnError ?? lastLogLine(files.log);
+  const message = `Could not open a session for system "${resolved.name}"${reason ? `: ${reason}` : ""}. Log: ${files.log}`;
+  if (!reached) throw new SessionUnavailableError(message);
+  throw await toError({ code: -32000, message });
 }
 
 /** A connection to an open session. Sends statements to its SQL job. */
@@ -245,7 +319,7 @@ export class SessionClient implements ServiceQueryExecutor {
       if (this.pending.size === 0) return;
       void toError({
         code: -32000,
-        message: `The SSH session for system "${this.systemName}" closed while the statement ran. Check whether it completed before you run it again.`,
+        message: `The session for system "${this.systemName}" closed while the statement ran. Check whether it completed before you run it again.`,
       }).then((error) => {
         for (const waiter of this.pending.values()) waiter.reject(error);
         this.pending.clear();
@@ -263,7 +337,7 @@ export class SessionClient implements ServiceQueryExecutor {
     if (this.closed) {
       return toError({
         code: -32000,
-        message: `The SSH session for system "${this.systemName}" is closed.`,
+        message: `The session for system "${this.systemName}" is closed.`,
       }).then((error) => Promise.reject(error));
     }
     const id = this.nextId++;
@@ -391,7 +465,17 @@ export async function stopSession(socket: string): Promise<boolean> {
   return reply?.type === "stopped";
 }
 
-/** The socket of the session a system would use now. */
-export function currentSocket(resolved: ResolvedSystem): string {
-  return sessionFiles(resolved, getVersion()).socket;
+/**
+ * The socket of the session a system would use now, or `undefined` when that
+ * depends on a password the user types at each command.
+ */
+export function currentSocket(resolved: ResolvedSystem): string | undefined {
+  if (resolved.config.sshKey) {
+    return sessionFiles(resolved, getVersion()).socket;
+  }
+  const configured = resolved.config.password
+    ? expandEnvVars(resolved.config.password)
+    : "";
+  if (!configured || configured.includes("${")) return undefined;
+  return sessionFiles(resolved, getVersion(), configured).socket;
 }

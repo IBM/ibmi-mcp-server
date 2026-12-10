@@ -1,6 +1,6 @@
 /**
- * @fileoverview The session host: a background process that holds the SSH
- * connection and SQL job of one system and runs the statements of later
+ * @fileoverview The session host: a background process that holds the
+ * connection and SQL jobs of one system (over SSH or to the Mapepire daemon) and runs the statements of later
  * `ibmi` commands on it. It listens on a Unix socket (a named pipe on
  * Windows) that only its own OS user can open.
  *
@@ -39,9 +39,19 @@ export function isFatalSessionError(error: unknown): boolean {
 
 export interface SessionHostOptions {
   socketPath: string;
-  info: Pick<SessionInfo, "system" | "host" | "user" | "technique" | "version">;
+  info: Pick<
+    SessionInfo,
+    "system" | "host" | "user" | "transport" | "technique" | "version"
+  >;
   idleTimeoutMs: number;
-  /** Opens the SSH connection and the SQL job. */
+  /**
+   * The session has one SQL job, which every command uses (SSH, or a pool of
+   * one). A statement that timed out or whose command ended may still hold
+   * that job, so the session closes. With more jobs the pool closes only the
+   * job concerned, and the session stays open for the other commands.
+   */
+  sharedJob: boolean;
+  /** Opens the connection and the SQL job. */
   connect(): Promise<void>;
   /** Runs one statement on the job. */
   execute(request: QueryRequest): Promise<unknown>;
@@ -75,6 +85,8 @@ export async function startSessionHost(
   let stopping: Promise<void> | undefined;
   const clients = new Set<Socket>();
   const waiting = new Set<Socket>();
+  /** Statements of each command that have not finished yet. */
+  const clientInFlight = new Map<Socket, number>();
 
   const info = (): SessionInfo => ({
     ...options.info,
@@ -109,7 +121,7 @@ export async function startSessionHost(
       // would take the closed socket for a crash and start a new host.
       const closed: WireError = {
         code: -32000,
-        message: `The SSH session was closed (${reason}).`,
+        message: `The session was closed (${reason}).`,
       };
       for (const client of waiting) {
         client.end(`${JSON.stringify({ type: "failed", error: closed })}\n`);
@@ -143,6 +155,7 @@ export async function startSessionHost(
       return;
     }
     inFlight++;
+    clientInFlight.set(client, (clientInFlight.get(client) ?? 0) + 1);
     lastUsed = Date.now();
     let reply: HostMessage;
     let fatal = false;
@@ -150,7 +163,7 @@ export async function startSessionHost(
       const result = await options.execute(request);
       reply = { type: "result", id: request.id, ok: true, result };
     } catch (error) {
-      fatal = isFatalSessionError(error);
+      fatal = options.sharedJob && isFatalSessionError(error);
       reply = {
         type: "result",
         id: request.id,
@@ -159,6 +172,10 @@ export async function startSessionHost(
       };
     } finally {
       inFlight--;
+      // A command that closed meanwhile is no longer counted
+      if (clients.has(client)) {
+        clientInFlight.set(client, (clientInFlight.get(client) ?? 1) - 1);
+      }
       lastUsed = Date.now();
     }
     send(client, reply);
@@ -175,6 +192,15 @@ export async function startSessionHost(
     client.on("close", () => {
       clients.delete(client);
       waiting.delete(client);
+      // A command that ended (Ctrl+C) while its statement ran: the statement
+      // keeps the session's one SQL job busy, and every later command would
+      // wait for it. Closing the session ends the job and the statement.
+      // With more jobs the statement holds only its own job, until it ends
+      // or times out.
+      if (options.sharedJob && (clientInFlight.get(client) ?? 0) > 0) {
+        void stop("a command ended while its statement ran");
+      }
+      clientInFlight.delete(client);
     });
     client.on("error", () => client.destroy());
     readMessages<ClientMessage>(client).handle((message) => {
@@ -214,7 +240,7 @@ export async function startSessionHost(
   });
   if (process.platform !== "win32") chmodSync(options.socketPath, 0o600);
   options.log(
-    `listening (pid ${process.pid}, ${options.info.user}@${options.info.host}, ${options.info.technique})`,
+    `listening (pid ${process.pid}, ${options.info.user}@${options.info.host}, ${options.info.transport}${options.info.technique ? ` ${options.info.technique}` : ""})`,
   );
 
   void (async () => {

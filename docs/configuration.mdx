@@ -287,7 +287,7 @@ These two settings do not apply to the [built-in IBM i sign-on](/server-config/o
 </Tabs>
 
 <Info>
-**How it works:** The idle timer checks pools at an interval of `max(10s, timeout/2)`. When a pool exceeds the idle timeout, it is closed automatically. The next query triggers a transparent re-initialization through the existing lazy-init path — no manual intervention needed. When a statement times out, the pool is marked unhealthy (`/healthz` reports `degraded`) and closed, and it is re-created on the next request. Other statements running on that pool fail at once with `Request cancelled: connection pool '<id>' was closed while the statement was running`. Such a statement had already been sent to IBM i and may or may not have completed, so check before running it again.
+**How it works:** The idle timer checks pools at an interval of `max(10s, timeout/2)`. When a pool exceeds the idle timeout, it is closed automatically. The next query triggers a transparent re-initialization through the existing lazy-init path — no manual intervention needed. When a statement times out and another connection of the pool answered while it ran, the network is up and the statement was only slow: the pool closes just the connection it ran on, which ends the statement on the IBM i. Other statements on that connection fail at once with `Request cancelled: a connection of pool '<id>' was closed while the statement was running`, and the statements on the other connections carry on. When no other connection answered meanwhile, the connection to the IBM i may be lost, so the pool is marked unhealthy (`/healthz` reports `degraded`) and closed, and it is re-created on the next request. Other statements running on that pool then fail at once with `Request cancelled: connection pool '<id>' was closed while the statement was running`. Either way, such a statement had already been sent to IBM i and may or may not have completed, so check before running it again.
 
 With the [SSH transport](#ssh-transport), a timed-out query closes the shared SSH session (it has a single SQL job, which may be stuck). In-flight queries on it fail, and the next request re-creates the session.
 </Info>
@@ -760,7 +760,7 @@ With `DB2i_SSH_KEY` set you can delete the `DB2i_PASS` line from `.env`: a tools
 - With `DB2i_SSH_KEY` set, a YAML source cannot opt out of SSH. To mix SSH and Mapepire sources, use `ssh-key` on the sources instead.
 - SSH is not used with the built-in IBM i sign-on (`MCP_AUTH_MODE=oauth` without `OAUTH_ISSUER_URL`). In that mode every statement runs on the Mapepire connection of the user who signed on. The server refuses to start when `DB2i_SSH_KEY` is set, and `ssh-key` on a YAML source is not used.
 - Requests that carry an IBM i bearer token (`IBMI_HTTP_AUTH_ENABLED=true`) still use the WebSocket transport.
-- The `ibmi` CLI has its own SSH setting per system (`sshKey` in `~/.ibmi/config.yaml`) and keeps an SSH session open between commands. See [CLI SSH Connections](/cli/configuration#ssh-connections).
+- The `ibmi` CLI has its own SSH setting per system (`sshKey` in `~/.ibmi/config.yaml`) and, for every system, keeps a session open between commands. See [CLI SSH Connections](/cli/configuration#ssh-connections) and [CLI sessions](/cli/configuration#sessions).
 - Heavy queries such as `QSYS2.SYSTEM_STATUS(DETAILED_INFO=>'ALL')` can take 25s or more on a cold, small partition. Raise `MCP_POOL_QUERY_TIMEOUT_MS` if you see timeouts.
 </Warning>
 

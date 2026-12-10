@@ -1,15 +1,27 @@
 /**
- * @fileoverview Where the SSH session of a system lives: its socket and log
+ * @fileoverview Where the session of a system lives: its socket and log
  * file under `~/.ibmi/run/`. The file name holds a digest of the settings the
  * session was opened with, so changed settings give a new session.
  *
  * @module cli/session/paths
  */
 
-import { createHash } from "crypto";
-import { chmodSync, lstatSync, mkdirSync, statSync } from "fs";
+import { createHash, createHmac, randomBytes } from "crypto";
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "fs";
 import { homedir, userInfo } from "os";
 import path from "path";
+import { systemTrustFiles } from "../config/trust-files.js";
 import type { ResolvedSystem, SystemConfig } from "../config/types.js";
 
 /** The socket and log file of one session. */
@@ -86,19 +98,68 @@ export function sessionTechnique(config: SystemConfig): "tcp" | "cli" {
 }
 
 /**
+ * A random secret of this OS user, in `~/.ibmi/run/secret` (mode 0600),
+ * made on first use. Two commands that make it at once keep the first one.
+ *
+ * @throws if the secret is empty: the digest it keys would then be one that
+ *   anyone can test guessed passwords against.
+ */
+function userSecret(): string {
+  const dir = ensureRunDir();
+  const file = path.join(dir, "secret");
+  if (!existsSync(file)) {
+    // Written in full under another name, then linked into place: a command
+    // that starts meanwhile never reads a secret that is still empty
+    const temp = path.join(
+      dir,
+      `secret.${process.pid}.${randomBytes(4).toString("hex")}`,
+    );
+    writeFileSync(temp, randomBytes(32).toString("hex"), {
+      mode: 0o600,
+      flag: "wx",
+    });
+    try {
+      linkSync(temp, file);
+    } catch (error) {
+      // A file system without hard links: rename, where the last one wins
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        renameSync(temp, file);
+      }
+    } finally {
+      rmSync(temp, { force: true });
+    }
+  }
+  const secret = readFileSync(file, "utf8");
+  if (!secret) {
+    throw new Error(`${file} is empty. Remove it, then run the command again.`);
+  }
+  return secret;
+}
+
+/** When a file last changed: new content in the same file is a new session. */
+function changedAt(file: string): number {
+  try {
+    return statSync(file).mtimeMs;
+  } catch {
+    // No file, or one that the session host reports as unreadable
+    return 0;
+  }
+}
+
+/**
  * Digest of everything that decides what a session connects to and how.
  * Two commands share a session only when it is equal.
  */
-function settingsDigest(resolved: ResolvedSystem, version: string): string {
+function settingsDigest(
+  resolved: ResolvedSystem,
+  version: string,
+  password: string | undefined,
+): string {
   const config = resolved.config;
   const keyPath = expandHome(config.sshKey ?? "");
-  let keyChanged = 0;
-  try {
-    // A new key in the same file is a new session
-    keyChanged = statSync(keyPath).mtimeMs;
-  } catch {
-    // The session host reports the unreadable key
-  }
+  const trust = systemTrustFiles(config);
+  const trustFile = trust.serverCertFile ?? trust.caFile;
+  const trustPath = trustFile ? path.resolve(expandHome(trustFile)) : "";
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -106,11 +167,27 @@ function settingsDigest(resolved: ResolvedSystem, version: string): string {
         config.host.toLowerCase(),
         config.user.toUpperCase(),
         keyPath,
-        keyChanged,
+        changedAt(keyPath),
         config.sshHostKeySha256 ?? process.env.DB2i_SSH_HOST_KEY_SHA256 ?? null,
         sessionTechnique(config),
         process.env.DB2i_SSH_PORT ?? null,
         process.env.DB2i_JDBC_OPTIONS ?? null,
+        config.port,
+        config.ignoreUnauthorized,
+        trustPath,
+        changedAt(trustPath),
+        // A changed password is a new session. The socket name ends up
+        // readable by others (every user can list Windows named pipes), so
+        // the password goes in only as a digest keyed with a secret of this
+        // user, which no one can test guessed passwords against.
+        config.sshKey || !password
+          ? null
+          : createHmac("sha256", userSecret()).update(password).digest("hex"),
+        // Read by the session host when a statement runs
+        process.env.IBMI_PAGINATION_MAX_ROWS ?? null,
+        process.env.IBMI_PAGINATION_DEFAULT_PAGE_SIZE ?? null,
+        process.env.MCP_POOL_QUERY_TIMEOUT_MS ?? null,
+        process.env.IBMI_SESSION_POOL_SIZE ?? null,
       ]),
     )
     .digest("hex")
@@ -127,12 +204,16 @@ export function pipePrefix(): string {
   return `ibmi-${safeName(userInfo().username)}-`;
 }
 
-/** The socket and log file of the session for this system and CLI version. */
+/**
+ * The socket and log file of the session for this system, CLI version and
+ * password (`undefined` for an SSH system).
+ */
 export function sessionFiles(
   resolved: ResolvedSystem,
   version: string,
+  password?: string,
 ): SessionFiles {
-  const base = `${safeName(resolved.name)}-${settingsDigest(resolved, version)}`;
+  const base = `${safeName(resolved.name)}-${settingsDigest(resolved, version, password)}`;
   const log = path.join(runDir(), `${base}.log`);
   if (process.platform === "win32") {
     return { socket: `\\\\.\\pipe\\${pipePrefix()}${base}`, log };

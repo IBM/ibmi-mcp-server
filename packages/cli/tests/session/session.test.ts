@@ -22,6 +22,7 @@ import {
   connectSession,
   currentSocket,
   listSessions,
+  SessionUnavailableError,
   stopSession,
   type SessionClient,
 } from "../../src/session/client.js";
@@ -42,6 +43,7 @@ describe.runIf(unix)("SSH sessions", () => {
   let execute: ReturnType<typeof vi.fn<(r: QueryRequest) => Promise<unknown>>>;
   let close: ReturnType<typeof vi.fn<() => Promise<void>>>;
   let idleTimeoutMs: number;
+  let sharedJob: boolean;
 
   /** Starts the session host in this process, as `ibmi session-host` would. */
   const spawnHost = vi.fn((resolved: ResolvedSystem, files: SessionFiles) => {
@@ -51,10 +53,12 @@ describe.runIf(unix)("SSH sessions", () => {
         system: resolved.name,
         host: resolved.config.host,
         user: resolved.config.user,
+        transport: "ssh",
         technique: "tcp",
         version: "test",
       },
       idleTimeoutMs,
+      sharedJob,
       connect,
       execute,
       close,
@@ -108,6 +112,7 @@ describe.runIf(unix)("SSH sessions", () => {
     hosts = [];
     stopped = [];
     idleTimeoutMs = 60_000;
+    sharedJob = true;
     spawnHost.mockClear();
     connect = vi.fn(async () => {});
     execute = vi.fn(async (request: QueryRequest) => ({
@@ -158,7 +163,7 @@ describe.runIf(unix)("SSH sessions", () => {
 
   it("makes the socket and its directory private to the user", async () => {
     await open();
-    const socket = currentSocket(system);
+    const socket = currentSocket(system)!;
     expect(statSync(socket).mode & 0o777).toBe(0o600);
     expect(statSync(path.dirname(socket)).mode & 0o777).toBe(0o700);
   });
@@ -189,11 +194,56 @@ describe.runIf(unix)("SSH sessions", () => {
     });
     await vi.waitFor(() => expect(stopped).toEqual([1]));
     expect(close).toHaveBeenCalledTimes(1);
-    expect(existsSync(currentSocket(system))).toBe(false);
+    expect(existsSync(currentSocket(system)!)).toBe(false);
 
     // The next command opens a new session
     await open();
     expect(spawnHost).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes the session when a command ends while its statement runs", async () => {
+    execute.mockImplementationOnce(() => new Promise(() => {}));
+    const client = await open();
+    void client.executeQuery("CALL SLOW()").catch(() => {});
+    await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+
+    // As when the user presses Ctrl+C: the command's socket closes
+    client.close();
+
+    await vi.waitFor(() => expect(stopped).toEqual([0]));
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a session of several jobs open after a statement times out", async () => {
+    sharedJob = false;
+    execute.mockRejectedValueOnce(new McpError(-32004, "Query timed out"));
+    const client = await open();
+
+    await expect(client.executeQuery("CALL SLOW()")).rejects.toMatchObject({
+      code: -32004,
+    });
+    await expect(client.executeQuery("VALUES 2")).resolves.toMatchObject({
+      data: [{ SQL: "VALUES 2" }],
+    });
+    expect(stopped).toEqual([]);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("keeps a session of several jobs open when a command ends while its statement runs", async () => {
+    sharedJob = false;
+    execute.mockImplementationOnce(() => new Promise(() => {}));
+    const first = await open();
+    void first.executeQuery("CALL SLOW()").catch(() => {});
+    await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+    first.close();
+
+    // Another command runs on the session meanwhile
+    const second = await open();
+    await expect(second.executeQuery("VALUES 2")).resolves.toMatchObject({
+      data: [{ SQL: "VALUES 2" }],
+    });
+    expect(spawnHost).toHaveBeenCalledTimes(1);
+    expect(stopped).toEqual([]);
   });
 
   it("gives the command the error when the session cannot connect", async () => {
@@ -222,11 +272,11 @@ describe.runIf(unix)("SSH sessions", () => {
     const waiting = open().catch((e) => e);
     await vi.waitFor(async () => expect(await ownSessions()).toHaveLength(1));
 
-    await stopSession(currentSocket(system));
+    await stopSession(currentSocket(system)!);
 
     const error = await waiting;
     expect(error).toBeInstanceOf(McpError);
-    expect(error.message).toContain("The SSH session was closed (disconnect)");
+    expect(error.message).toContain("The session was closed (disconnect)");
     // No second session host was started
     expect(spawnHost).toHaveBeenCalledTimes(1);
   });
@@ -249,7 +299,7 @@ describe.runIf(unix)("SSH sessions", () => {
   });
 
   it("replaces the socket file of a session host that died", async () => {
-    const socket = currentSocket(system);
+    const socket = currentSocket(system)!;
     await open();
     clients[0]!.close();
     // A host killed with SIGKILL leaves its socket file behind
@@ -258,6 +308,29 @@ describe.runIf(unix)("SSH sessions", () => {
 
     await open();
     expect(spawnHost).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports no session when the session host cannot be started", async () => {
+    const failing = vi.fn(() => {
+      throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+    });
+    const error = await connectSession(system, { spawnHost: failing }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(SessionUnavailableError);
+    expect((error as Error).message).toContain("spawn EPERM");
+  });
+
+  it("ends a session host that does not listen in time", async () => {
+    const kill = vi.fn();
+    const slow = vi.fn(() => Object.assign(() => false, { kill }));
+    const error = await connectSession(system, {
+      spawnHost: slow,
+      listenTimeoutMs: 120,
+    }).catch((e: unknown) => e);
+    // The command connects itself, so the late host must not sign on too
+    expect(error).toBeInstanceOf(SessionUnavailableError);
+    expect(kill).toHaveBeenCalledTimes(1);
   });
 
   it("puts the socket in /tmp/ibmi-<uid> when the home path is too long", () => {

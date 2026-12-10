@@ -26,8 +26,8 @@ export interface SystemConfig {
   /** JDBC technique of the SSH connection. Default: `tcp`. */
   sshTechnique?: "tcp" | "cli";
   /**
-   * Keep an SSH session open between commands. Default: `true` when
-   * `sshKey` is set. Not used without `sshKey`.
+   * Keep a session open between commands, so that only the first command
+   * connects. Default: `true`.
    */
   keepSession?: boolean;
   /** Default schema/library for queries. */

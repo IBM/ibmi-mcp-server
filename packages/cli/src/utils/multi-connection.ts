@@ -9,7 +9,7 @@ import type { ResolvedSystem } from "../config/types.js";
 import type { RequestContext } from "@ibm/ibmi-mcp-server/context";
 import { resolvePassword } from "../config/credentials.js";
 import { createCliContext, type CommandResult } from "./command-helpers.js";
-import { systemTrustFiles } from "./connection.js";
+import { systemTrustFiles } from "../config/trust-files.js";
 
 /** Result from a single system in a multi-system execution. */
 export interface MultiSystemResult {

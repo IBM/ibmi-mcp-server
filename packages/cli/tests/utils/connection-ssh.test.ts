@@ -1,6 +1,7 @@
 /**
- * @fileoverview connectSystem for a system with an SSH key: key only, no
- * password, and an SSH session unless the command asks for a fresh one.
+ * @fileoverview connectSystem and sessions: an SSH system uses its key and
+ * no password, a Mapepire system its password, and both share a session
+ * unless the command asks for a fresh one.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,15 +9,24 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 
-const { connectSession, setServiceQueryExecutor, resolvePassword, close } =
-  vi.hoisted(() => ({
-    connectSession: vi.fn(),
-    setServiceQueryExecutor: vi.fn(),
-    resolvePassword: vi.fn(async () => "prompted-password"),
-    close: vi.fn(async () => {}),
-  }));
+const {
+  connectSession,
+  setServiceQueryExecutor,
+  resolvePassword,
+  close,
+  SessionUnavailableError,
+} = vi.hoisted(() => ({
+  connectSession: vi.fn(),
+  setServiceQueryExecutor: vi.fn(),
+  resolvePassword: vi.fn(async () => "prompted-password"),
+  close: vi.fn(async () => {}),
+  SessionUnavailableError: class SessionUnavailableError extends Error {},
+}));
 
-vi.mock("../../src/session/client.js", () => ({ connectSession }));
+vi.mock("../../src/session/client.js", () => ({
+  connectSession,
+  SessionUnavailableError,
+}));
 vi.mock("../../src/config/credentials.js", () => ({ resolvePassword }));
 vi.mock("@ibm/ibmi-mcp-server/services", () => ({
   setServiceQueryExecutor,
@@ -69,7 +79,9 @@ describe("connectSystem with an SSH key", () => {
     const cleanup = await connectSystem(system);
 
     expect(resolvePassword).not.toHaveBeenCalled();
-    expect(connectSession).toHaveBeenCalledWith(system);
+    expect(connectSession).toHaveBeenCalledWith(system, {
+      password: undefined,
+    });
     expect(setServiceQueryExecutor).toHaveBeenLastCalledWith(session);
     expect(process.env.DB2i_PASS).toBeUndefined();
     expect(process.env).toMatchObject({
@@ -83,6 +95,31 @@ describe("connectSystem with an SSH key", () => {
     await cleanup();
     expect(setServiceQueryExecutor).toHaveBeenLastCalledWith(undefined);
     expect(session.close).toHaveBeenCalled();
+  });
+
+  it("connects in the command when no session host can start", async () => {
+    connectSession.mockRejectedValue(
+      new SessionUnavailableError("Could not open a session"),
+    );
+    const stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+
+    const cleanup = await connectSystem(system);
+
+    expect(stderr).toHaveBeenCalledWith(
+      expect.stringContaining("Connecting for this command only"),
+    );
+    stderr.mockRestore();
+    expect(setServiceQueryExecutor).not.toHaveBeenCalled();
+    await cleanup();
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("does not connect again when the session host's sign-on failed", async () => {
+    connectSession.mockRejectedValue(new Error("IBM i sign-on failed"));
+    await expect(connectSystem(system)).rejects.toThrow("sign-on failed");
+    expect(close).not.toHaveBeenCalled();
   });
 
   it("connects in the command with --fresh", async () => {
@@ -131,10 +168,27 @@ describe("connectSystem with an SSH key", () => {
   it("keeps a password system off SSH when the shell sets DB2i_SSH_KEY", async () => {
     process.env.DB2i_SSH_KEY = "/some/key";
     const { sshKey: _key, ...config } = system.config;
-    await connectSystem({ ...system, config });
+    await connectSystem({ ...system, config }, { fresh: true });
 
     expect(process.env.DB2i_SSH_KEY).toBeUndefined();
     expect(process.env.DB2i_PASS).toBe("prompted-password");
     expect(connectSession).not.toHaveBeenCalled();
+  });
+
+  it("hands a Mapepire system's password to its session", async () => {
+    const session = { close: vi.fn() };
+    connectSession.mockResolvedValue(session);
+    const { sshKey: _key, ...config } = system.config;
+    const passwordSystem = { ...system, config };
+
+    const cleanup = await connectSystem(passwordSystem);
+
+    expect(resolvePassword).toHaveBeenCalled();
+    expect(connectSession).toHaveBeenCalledWith(passwordSystem, {
+      password: "prompted-password",
+    });
+    expect(setServiceQueryExecutor).toHaveBeenLastCalledWith(session);
+    await cleanup();
+    expect(session.close).toHaveBeenCalled();
   });
 });

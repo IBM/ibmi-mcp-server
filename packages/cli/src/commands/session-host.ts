@@ -1,7 +1,8 @@
 /**
  * @fileoverview `ibmi session-host`: the hidden command a CLI command starts
- * as a detached process to hold the SSH session of one system. It reads the
- * system and its socket from the environment (see `SESSION_ENV`).
+ * as a detached process to hold the session of one system. It reads the
+ * system and its socket from the environment (see `SESSION_ENV`), and the
+ * password of a Mapepire system from its standard input.
  *
  * @module cli/commands/session-host
  */
@@ -16,8 +17,20 @@ import { startSessionHost } from "../session/host.js";
 import { sessionTechnique } from "../session/paths.js";
 import { getVersion } from "../version.js";
 
-/** Default idle time before a session closes: 10 minutes. */
-const DEFAULT_IDLE_SECONDS = 600;
+/** Default idle time before a session closes: 5 minutes, as for the server pool (`MCP_POOL_IDLE_TIMEOUT_MS`). */
+const DEFAULT_IDLE_SECONDS = 300;
+
+/** Default number of SQL jobs a Mapepire session may open. */
+export const DEFAULT_POOL_SIZE = 4;
+
+/**
+ * Most SQL jobs of a Mapepire session (`IBMI_SESSION_POOL_SIZE`). An SSH
+ * session always has one.
+ */
+export function sessionPoolSize(): number {
+  const size = Number(process.env.IBMI_SESSION_POOL_SIZE);
+  return Number.isInteger(size) && size > 0 ? size : DEFAULT_POOL_SIZE;
+}
 
 function idleTimeoutMs(): number {
   const seconds = Number(process.env.IBMI_SESSION_IDLE_SECONDS);
@@ -28,13 +41,21 @@ function idleTimeoutMs(): number {
   );
 }
 
+/** Everything on standard input, which the starting command then closes. */
+async function readStdin(): Promise<string> {
+  let text = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) text += chunk as string;
+  return text;
+}
+
 async function runSessionHost(): Promise<void> {
   const resolved = JSON.parse(
     process.env[SESSION_ENV.system] ?? "null",
   ) as ResolvedSystem | null;
   const socketPath = process.env[SESSION_ENV.socket];
   const logPath = process.env[SESSION_ENV.log];
-  if (!resolved?.config?.sshKey || !socketPath || !logPath) {
+  if (!resolved?.config || !socketPath || !logPath) {
     process.stderr.write("ibmi session-host is started by other commands.\n");
     process.exitCode = 2;
     return;
@@ -50,9 +71,19 @@ async function runSessionHost(): Promise<void> {
     }
   };
 
+  const ssh = Boolean(resolved.config.sshKey);
+  const password = ssh ? undefined : await readStdin();
+
   // Set before the server code reads its configuration
-  applySystemEnv(resolved, undefined);
+  applySystemEnv(resolved, password || undefined);
   const { IBMiConnectionPool } = await import("@ibm/ibmi-mcp-server/services");
+  // One job to start with, and one more as soon as two commands run at once
+  const poolSize = ssh ? 1 : sessionPoolSize();
+  IBMiConnectionPool.setPoolSize({
+    startingSize: 1,
+    maxSize: poolSize,
+    growWhenBusy: 0,
+  });
 
   let host: Awaited<ReturnType<typeof startSessionHost>>;
   try {
@@ -62,10 +93,12 @@ async function runSessionHost(): Promise<void> {
         system: resolved.name,
         host: resolved.config.host,
         user: resolved.config.user,
-        technique: sessionTechnique(resolved.config),
+        transport: ssh ? "ssh" : "mapepire",
+        ...(ssh ? { technique: sessionTechnique(resolved.config) } : {}),
         version: getVersion(),
       },
       idleTimeoutMs: idleTimeoutMs(),
+      sharedJob: poolSize === 1,
       connect: async () => {
         await IBMiConnectionPool.executeQuery(
           "VALUES 1",
@@ -113,6 +146,6 @@ async function runSessionHost(): Promise<void> {
 export function registerSessionHostCommand(program: Command): void {
   program
     .command("session-host", { hidden: true })
-    .description("Hold the SSH session of a system (started by other commands)")
+    .description("Hold the session of a system (started by other commands)")
     .action(runSessionHost);
 }

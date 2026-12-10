@@ -232,7 +232,7 @@ export class SourceManager extends BaseConnectionPool<string> {
           healthStatus: "unknown",
           config: poolConfig,
           lastActivityAt: new Date(),
-          inFlight: new Set(),
+          inFlight: new Map(),
         });
 
         logger.info(
