@@ -132,7 +132,6 @@
               "clients/claude-code",
               "clients/bob",
               "clients/vscode",
-              "clients/cursor",
               "clients/gemini-cli",
               "clients/cline"
             ]
@@ -181,7 +180,6 @@
      "claude",
      "perplexity",
      "mcp",
-     "cursor",
      "vscode"
    ]
   },

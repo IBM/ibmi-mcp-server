@@ -285,7 +285,7 @@ Choose your path based on what you want to accomplish:
 
 | Path | Guide | Description |
 |------|-------|-------------|
-| **MCP Client Integration** | [Installing in MCP Clients](#-installing-in-mcp-clients) | Connect to Claude Desktop, VSCode, Cursor, and other MCP clients |
+| **MCP Client Integration** | [Installing in MCP Clients](#-installing-in-mcp-clients) | Connect to Claude Desktop, VSCode, and other MCP clients |
 | **Custom SQL Tools** | [SQL Tool Configuration](#-sql-tool-configuration) | Create YAML-based SQL tools for your IBM i use cases |
 | **Server Configuration** | [Configuration Guide](#️-configuration) | Explore authentication, transport modes, and environment variables |
 | **Production Deployment** | [Deployment Options](../../deployment/README.md) | Deploy with Docker, Podman, or OpenShift |
@@ -760,50 +760,6 @@ VSCode will prompt for these values when the server starts, keeping credentials 
 - **Disable server:** Remove from `mcp.json` or disable in settings
 
 > 📖 [VSCode MCP Documentation](https://code.visualstudio.com/docs/copilot/customization/mcp-servers)
-
-</details>
-
-<details>
-<summary><strong>Cursor</strong></summary>
-
-#### Local (Stdio)
-
-Add to Cursor settings or `.cursor/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "ibmi-mcp": {
-      "command": "npx",
-      "args": ["-y", "@ibm/ibmi-mcp-server@latest", "--transport", "stdio", "--tools", "/absolute/path/to/tools"],
-      "env": {
-        "DB2i_HOST": "your-ibmi-host.com",
-        "DB2i_USER": "your-username",
-        "DB2i_PASS": "your-password",
-        "DB2i_PORT": "8076"
-      }
-    }
-  }
-}
-```
-
-#### Remote (HTTP)
-
-```json
-{
-  "mcpServers": {
-    "ibmi-mcp": {
-      "url": "http://localhost:3010/mcp",
-      "type": "http",
-      "headers": {
-        "Authorization": "Bearer YOUR_ACCESS_TOKEN_HERE"
-      }
-    }
-  }
-}
-```
-
-> 📖 [Cursor MCP Documentation](https://docs.cursor.com/context/model-context-protocol)
 
 </details>
 
