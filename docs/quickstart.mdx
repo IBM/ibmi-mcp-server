@@ -103,7 +103,6 @@ Choose your installation method based on your needs:
     - `packages/server/` - MCP server implementation (`@ibm/ibmi-mcp-server`)
     - `packages/cli/` - `ibmi` command-line interface (`@ibm/ibmi-cli`)
     - `tools/` - SQL tool YAML configurations
-    - `agents/` - Agent implementations and examples
     - `deployment/` - Deployment configurations (Docker, Gateway, OpenShift)
     </Note>
 
@@ -389,192 +388,27 @@ You should see output similar to:
 
 ---
 
-## Step 5: Test with Sample MCP Client
+## Step 5: Test with MCPJam
 
-Now that your server is running, test it with the example Python client from the [GitHub repository](https://github.com/IBM/ibmi-mcp-server/tree/main/client) to verify connectivity and tool execution.
-
-<Note>
-**Example Client Location**: The sample client scripts are available in the [`client/`](https://github.com/IBM/ibmi-mcp-server/tree/main/client) directory of the GitHub repository. Clone the repository or download the files to follow along.
-</Note>
-
-### Install uv (Python Package Manager)
-
-If you don't have `uv` installed:
+[MCPJam Inspector](/test-with-mcpjam) lets you run the server's tools from your browser. Keep the server running and start MCPJam in a **new terminal window**:
 
 ```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
+npx -y @mcpjam/inspector@latest
 ```
 
-<Note>
-**Why uv?** [uv](https://github.com/astral-sh/uv) is a fast Python package manager that handles virtual environments and dependencies automatically. It's the recommended way to run the client examples.
-</Note>
+MCPJam opens in your browser. Connect it to your server and run the tool:
 
-### Run the MCP Client Script
+1. Open **Servers** in the sidebar (under **Connect** if you are signed in) and select **Add Server**.
+2. Enter a name, set **Connection Type** to **HTTP**, enter `http://localhost:3010/mcp` and select **Add Server**. The server's card shows **Connected**.
+3. Open **Inspect** → **Tools**, select `system_activity` and run it. The result holds the system activity data that your IBM i returned.
 
-In a **new terminal window** (keep the server running in the first terminal):
-
-```bash
-# Clone the repository if you haven't already
-git clone https://github.com/IBM/ibmi-mcp-server.git
-cd ibmi-mcp-server/client
-
-# Install dependencies and run the test client
-uv run mcp_client.py
-```
-
-<Tip>
-**Already have the repo cloned?** Just navigate to the `client/` directory and run `uv run mcp_client.py`
-</Tip>
-
-You should see output like this:
-
-```
-================================================================================
-AVAILABLE TOOLS
-================================================================================
- 1. system_activity
-    └─ Get real-time IBM i system activity metrics
-
-================================================================================
-SYSTEM ACTIVITY RESULT
-================================================================================
-
-✓ Query executed successfully in 145ms
-  SQL: SELECT * FROM QSYS2.SYSTEM_ACTIVITY_INFO
-
-  Results (1 row(s)):
-  ----------------------------------------------------------------------------
-  SYSTEM_NAME                   : YOURSYSTEM
-  CURRENT_TIMESTAMP             : 2024-12-10-15:30:45.123456
-  CPU_UTILIZATION               : 15.2
-  MEMORY_USED_MB                : 8192
-  ACTIVE_JOBS                   : 542
-  ----------------------------------------------------------------------------
-```
-
-<Success>
-✓ **Verify your connection works:**
-- List of available tools displayed
-- `system_activity` tool executed successfully
-- Real data from your IBM i system returned
-- No connection errors or timeouts
-
-**Not seeing data?** Check:
-1. MCP server is still running (check first terminal)
-2. Server started on port 3010 (matches script's `localhost:3010`)
-3. No firewall blocking local connections
-4. Server logs show the incoming request
-</Success>
-
-<Accordion title="What does this script do?">
-The `mcp_client.py` script:
-1. Connects to your running MCP server at `http://localhost:3010/mcp`
-2. Lists all available tools (SQL tools loaded from your YAML configs)
-3. Executes the `system_activity` tool (a pre-built IBM i monitoring query)
-4. Formats and displays the results
-
-**View Source**: See the implementation at [`client/mcp_client.py`](https://github.com/IBM/ibmi-mcp-server/blob/main/client/mcp_client.py) to understand how to use the MCP client SDK.
-</Accordion>
+If the card shows **Failed**, check that the server from Step 4 is still running on port 3010. If the tool returns an error instead of data, see [Troubleshooting](#troubleshooting).
 
 ---
 
-## Step 6: Run an AI Agent (Optional)
+## Step 6: Use the Server from IBM Bob
 
-Now that you've verified the MCP server works, try the example AI agent from the [GitHub repository](https://github.com/IBM/ibmi-mcp-server/tree/main/client) that can answer natural language questions about your IBM i system.
-
-<Note>
-**Agent Script Location**: The `agent.py` script is in the [`client/`](https://github.com/IBM/ibmi-mcp-server/tree/main/client) directory of the GitHub repository. If you haven't cloned the repo yet (from Step 5), you'll need to do so first.
-</Note>
-
-### Configure API Key
-
-The agent uses an LLM to understand your questions and call the appropriate MCP tools. You'll need an API key:
-
-<Tabs>
-  <Tab title="OpenAI (Recommended)">
-    Create a `.env` file in the `client/` directory:
-
-    ```bash
-    # From the client directory
-    echo "OPENAI_API_KEY=your-openai-api-key-here" > .env
-    ```
-
-    **Get your API key**: Visit [OpenAI API Keys](https://platform.openai.com/api-keys)
-  </Tab>
-
-  <Tab title="Ollama (Local)">
-    Install and run Ollama locally:
-
-    ```bash
-    # Install Ollama (macOS)
-    brew install ollama
-
-    # Start Ollama and pull a model
-    ollama run qwen2.5
-    ```
-
-    No API key needed—Ollama runs locally.
-  </Tab>
-</Tabs>
-
-### Run the Agent
-
-From the `client/` directory (where you ran the previous step), ask natural language questions about your IBM i system:
-
-<Tabs>
-  <Tab title="OpenAI">
-    ```bash
-    # If you skipped Step 5, clone the repo first:
-    # git clone https://github.com/IBM/ibmi-mcp-server.git
-    # cd ibmi-mcp-server/client
-
-    # Run the agent with OpenAI
-    uv run agent.py -p "What is my system performing?" --model-id "openai:gpt-4o"
-
-    # Or use the default prompt
-    uv run agent.py --model-id "openai:gpt-4o"
-    ```
-  </Tab>
-
-  <Tab title="Ollama (Local)">
-    ```bash
-    # If you skipped Step 5, clone the repo first:
-    # git clone https://github.com/IBM/ibmi-mcp-server.git
-    # cd ibmi-mcp-server/client
-
-    # Run the agent with local Ollama
-    uv run agent.py -p "What is my system performing?" --model-id "ollama:qwen2.5"
-
-    # Or use the default prompt
-    uv run agent.py --model-id "ollama:qwen2.5"
-    ```
-  </Tab>
-</Tabs>
-
-**Example interaction**:
-```
-You: What is my system status?
-
-Agent: Your IBM i system "YOURSYSTEM" is running normally with:
-- CPU utilization at 15.2%
-- 8GB of memory in use
-- 542 active jobs
-- System is responsive and healthy
-```
-
-<Tip>
-The agent automatically:
-1. Analyzes your natural language question
-2. Selects the appropriate MCP tool(s) to call
-3. Executes the tool(s) on your IBM i system
-4. Synthesizes the results into a natural language response
-
-**View Source**: See [`client/agent.py`](https://github.com/IBM/ibmi-mcp-server/blob/main/client/agent.py) for the implementation details.
-</Tip>
-
-<Card title="Build Production Agents" icon="rocket" href="/agents/overview">
-  **Ready for more?** Explore our **Agent Integrations** documentation to build production-ready agents with Agno, Google ADK, or LangChain. Learn about FilteredMCPTools, specialized agent patterns, persistent memory, and multi-agent architectures.
-</Card>
+Connect the server to [IBM Bob](/clients/bob) and ask about your IBM i in plain language, for example "What is my current system activity?" Other [MCP clients](/clients/overview) and [agent frameworks](/agents/overview) work too.
 
 ---
 
@@ -590,15 +424,15 @@ You've successfully set up the IBM i MCP Server! Here's what you accomplished:
     Connected to Mapepire and your IBM i database
   </Step>
   <Step title="✅ Tools Tested">
-    Listed and executed SQL tools via the MCP client
+    Ran a SQL tool in MCPJam
   </Step>
-  <Step title="✅ Agent Ready (Optional)">
-    Ran an AI agent that understands natural language queries
+  <Step title="✅ Assistant Connected">
+    Connected IBM Bob or another MCP client
   </Step>
 </Steps>
 
 Your MCP server is now ready for:
-- **Connecting AI clients** (Claude Desktop, VSCode)
+- **Connecting AI clients** (IBM Bob, Claude Desktop, VSCode)
 - **Creating custom SQL tools** for your specific use cases
 - **Building specialized agents** for IBM i administration and monitoring
 
@@ -608,7 +442,7 @@ Your MCP server is now ready for:
 
 <CardGroup cols={2}>
   <Card title="Client Integration" icon="plug" href="/clients/overview">
-    Connect the server to Claude Desktop, VSCode, and 10+ other MCP clients
+    Connect the server to IBM Bob, Claude Desktop, VSCode, and 10+ other MCP clients
   </Card>
   <Card title="SQL Tools" icon="database" href="/sql-tools/overview">
     Learn how to create custom SQL operations using YAML configurations
@@ -616,8 +450,8 @@ Your MCP server is now ready for:
   <Card title="Configuration" icon="gear" href="/configuration">
     Explore all configuration options and environment variables
   </Card>
-  <Card title="Agent Development" icon="robot" href="/agents/overview">
-    Build sophisticated AI agents that understand IBM i concepts
+  <Card title="Python and Agent Frameworks" icon="robot" href="/agents/overview">
+    Connect a Python script or an agent framework
   </Card>
 </CardGroup>
 

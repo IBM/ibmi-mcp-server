@@ -1,6 +1,6 @@
 ---
 title: "Client Integration Overview"
-description: "Connect the IBM i MCP Server to Claude Desktop, VSCode, and 10+ other MCP-compatible clients"
+description: "Connect the IBM i MCP Server to IBM Bob, Claude Desktop, VSCode, and 10+ other MCP-compatible clients"
 ---
 
 # Client Integration Overview
@@ -20,17 +20,17 @@ These pages describe version 0.7.0. Until it is released as stable, use `@ibm/ib
 
 ## Supported MCP Clients
 
-The IBM i MCP Server works with popular MCP-compatible clients across different platforms:
+Start with [IBM Bob](/clients/bob) to use the server day to day. The other MCP clients below work too, and so do [Python scripts and agent frameworks](/agents/overview). To test the server or your SQL tools, use [MCPJam](/test-with-mcpjam).
 
 <CardGroup cols={3}>
+  <Card title="IBM Bob" icon="briefcase" href="/clients/bob">
+    IBM's AI-powered development assistant
+  </Card>
   <Card title="Claude Desktop" icon="desktop" href="/clients/claude-desktop">
     Official desktop app for macOS and Windows
   </Card>
   <Card title="Claude Code" icon="terminal" href="/clients/claude-code">
     CLI tool with server management commands
-  </Card>
-  <Card title="IBM Bob" icon="briefcase" href="/clients/bob">
-    IBM's AI-powered development assistant
   </Card>
   <Card title="VSCode" icon="code" href="/clients/vscode">
     GitHub Copilot Chat integration
@@ -296,31 +296,6 @@ claude mcp add --transport http ibmi-mcp https://mcp.example.com/mcp
 claude mcp add --transport http ibmi-mcp \
   http://localhost:3010/mcp \
   --header "Authorization: Bearer YOUR_TOKEN"
-```
-
-```python Python (Agno)
-import asyncio
-from agno.agent import Agent
-from agno.tools.mcp import MCPTools, StreamableHTTPClientParams
-
-url = "http://localhost:3010/mcp"
-server_params = StreamableHTTPClientParams(
-    url=url,
-    headers={"Authorization": f"Bearer {token}"}
-)
-
-async def main():
-    async with MCPTools(
-        url=url,
-        server_params=server_params,
-        transport="streamable-http"
-    ) as tools:
-        agent = Agent(
-            model="openai:gpt-4o",
-            tools=[tools],
-            name="ibmi-agent"
-        )
-        await agent.aprint_response("What is the system status?")
 ```
 </CodeGroup>
 

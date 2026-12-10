@@ -32,7 +32,7 @@ Vitest drives validation. Run `npm run test` at repo root (delegates to both wor
 
 ## Agents & Toolsets
 
-Example agents live in `client/` with a uv-based Python harness (`agent.py`) plus scripts for tool annotations and resource discovery. Keep these examples aligned with shipped YAML toolsets, document workflows in `client/README.md`, and provide prompts when introducing new capabilities.
+`client/mcp_client.py` is a short Python script that lists and calls tools over HTTP; run it with `uv run client/mcp_client.py`. Test the server and YAML tools with MCPJam (`docs/test-with-mcpjam.mdx`). The earlier agent examples are on the `archive/agent-examples` branch.
 
 ## Contribution Flow
 

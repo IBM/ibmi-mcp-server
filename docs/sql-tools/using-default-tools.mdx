@@ -307,9 +307,7 @@ The server automatically loads `.env` from the current directory (or the file na
 ## Usage Scenarios
 
 <Note>
-**Testing Your Server**: Each scenario includes examples for testing with:
-- **MCP Inspector**: Interactive browser-based tool for exploring and testing MCP tools
-- **Agno Agent** (Python): Quick AI agent testing with natural language prompts ([setup guide](https://github.com/IBM/ibmi-mcp-server/tree/main/client))
+**Testing Your Server**: Use [MCPJam](/test-with-mcpjam) to try the tools in each scenario. MCP Inspector works as an alternative.
 </Note>
 
 ### Scenario 1: Quick System Health Check
@@ -333,15 +331,6 @@ npx @ibm/ibmi-mcp-server \
     ```
 
     **In Inspector**: Select any performance tool and fill in parameters to execute queries.
-  </Tab>
-  <Tab title="Test with Agno Agent">
-    ```bash
-    # From the client directory (requires setup - see link above)
-    cd client
-    uv run agent.py -p "Check the system health and identify any resource bottlenecks. Show me the top 5 CPU consumers."
-    ```
-
-    The agent will automatically select and execute appropriate tools based on your natural language prompt.
   </Tab>
 </Tabs>
 
@@ -370,15 +359,6 @@ npx @ibm/ibmi-mcp-server \
 
     **In Inspector**: Explore security tools like library list analysis and authority checks.
   </Tab>
-  <Tab title="Test with Agno Agent">
-    ```bash
-    # From the client directory
-    cd client
-    uv run agent.py -p "Analyze the library list configuration for security vulnerabilities. Check for any unauthorized access or suspicious authority levels."
-    ```
-
-    The agent will use security-focused tools to perform the analysis.
-  </Tab>
 </Tabs>
 
 ---
@@ -405,15 +385,6 @@ npx @ibm/ibmi-mcp-server \
     ```
 
     **In Inspector**: Test developer tools for object statistics and dependency tracking.
-  </Tab>
-  <Tab title="Test with Agno Agent">
-    ```bash
-    # From the client directory
-    cd client
-    uv run agent.py -p "Find all objects I modified in the last 7 days. Show me any stale objects that haven't been accessed recently."
-    ```
-
-    The agent will query object statistics and provide development insights.
   </Tab>
 </Tabs>
 
@@ -448,16 +419,6 @@ npx @ibm/ibmi-mcp-server \
     ```
 
     **In Inspector**: Monitor real-time system performance metrics.
-  </Tab>
-  <Tab title="Test with Agno Agent">
-    ```bash
-    # From the client directory
-    # Update url in agent.py if using custom port (default: 3010)
-    cd client
-    uv run agent.py -p "Show me current system status and identify any performance issues."
-    ```
-
-    The agent provides continuous monitoring with natural language queries.
   </Tab>
 </Tabs>
 
