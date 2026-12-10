@@ -247,7 +247,8 @@ export function createHostValidationMiddleware(policy: HostPolicy) {
  * verify every request), the bind host is non-loopback, and
  * the process holds IBM i credentials. "Holds credentials" means `config.db2i`
  * is set, OR an SSH key is configured (`DB2i_SSH_KEY`, which replaces
- * `DB2i_PASS` so `config.db2i` stays undefined), OR a
+ * `DB2i_PASS` so `config.db2i` stays undefined), OR the server runs SQL as
+ * its own IBM i user (`DB2i_AS_CURRENT`), OR a
  * tools YAML is configured: YAML `sources:` carry their own
  * credentials (possibly literals or arbitrary env vars), so gating on DB2i_*
  * env vars alone would miss the primary credential path. Override with
@@ -262,7 +263,11 @@ export function assertHttpSecurityPosture(parentContext: RequestContext): void {
   if (config.mcpTransportType !== "http") return;
   if (config.mcpAuthMode !== "none") return;
 
-  const hasEnvCredentials = Boolean(config.db2i) || Boolean(config.db2iSsh);
+  const hasEnvCredentials =
+    Boolean(config.db2i) ||
+    Boolean(config.db2iSsh) ||
+    // No credentials, but every request runs SQL as the server's own user
+    config.db2iAsCurrent;
   const hasIbmiCredentials = hasEnvCredentials || Boolean(config.toolsYamlPath);
   if (!hasIbmiCredentials) return;
 

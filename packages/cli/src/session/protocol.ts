@@ -15,7 +15,7 @@ export interface SessionInfo {
   host: string;
   user: string;
   /** `ssh`, or `mapepire` for the Mapepire daemon. */
-  transport: "ssh" | "mapepire";
+  transport: "ssh" | "mapepire" | "local";
   /** JDBC technique of an SSH session. */
   technique?: "tcp" | "cli";
   pid: number;

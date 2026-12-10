@@ -70,7 +70,7 @@ export interface ResolvedSystem {
   /** The resolved system configuration. */
   config: SystemConfig;
   /** How this system was resolved. */
-  source: "flag" | "env" | "config-default" | "legacy-env";
+  source: "flag" | "env" | "config-default" | "legacy-env" | "current-user";
 }
 
 /** Output format options. */

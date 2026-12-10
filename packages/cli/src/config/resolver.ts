@@ -5,12 +5,60 @@
  *   2. IBMI_SYSTEM environment variable
  *   3. Config file default
  *   4. DB2i_* environment variables (legacy fallback)
+ * The --as-current flag bypasses all of these and uses the local IBM i as
+ * the current user.
  * @module cli/config/resolver
  */
 
+import * as os from "node:os";
 import { loadConfig } from "./loader.js";
 import { SystemConfigSchema } from "./schema.js";
 import type { CliConfig, ResolvedSystem, SystemConfig } from "./types.js";
+
+/** Name shown for the system resolved by --as-current. */
+export const CURRENT_USER_SYSTEM_NAME = "*CURRENT";
+
+let currentUserMode = false;
+
+/**
+ * Turn current-user mode on or off (the --as-current flag). While it is on,
+ * {@link resolveSystem} ignores the config file and environment and returns
+ * the local IBM i, connected as the user running the CLI.
+ */
+export function setCurrentUserMode(enabled: boolean): void {
+  currentUserMode = enabled;
+}
+
+function resolveCurrentUserSystem(systemFlag?: string): ResolvedSystem {
+  if (systemFlag) {
+    throw new Error(
+      "--as-current cannot be combined with --system: it always uses the local IBM i as the current user.",
+    );
+  }
+  // Node's Platform type does not list IBM i ("os400")
+  if ((process.platform as string) !== "os400") {
+    throw new Error(
+      `--as-current only works when the CLI runs on IBM i (this platform is "${process.platform}"). ` +
+        "Use --system or a configured system to connect remotely.",
+    );
+  }
+  let user = "*CURRENT";
+  try {
+    user = os.userInfo().username.toUpperCase();
+  } catch {
+    // The profile name is only used for display.
+  }
+  return {
+    name: CURRENT_USER_SYSTEM_NAME,
+    config: {
+      description: "Local IBM i, connected as the current user",
+      host: "localhost",
+      user,
+      ...SystemConfigSchema.omit({ host: true, user: true }).parse({}),
+    },
+    source: "current-user",
+  };
+}
 
 /**
  * Build a SystemConfig from legacy DB2i_* environment variables.
@@ -62,6 +110,10 @@ export function resolveSystem(
   systemFlag?: string,
   config?: CliConfig,
 ): ResolvedSystem {
+  if (currentUserMode) {
+    return resolveCurrentUserSystem(systemFlag);
+  }
+
   const cfg = config ?? loadConfig();
 
   // 1. --system flag

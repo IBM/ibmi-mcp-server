@@ -81,6 +81,30 @@ export class IBMiConnectionPool extends BaseConnectionPool<
     });
 
     try {
+      // DB2i_AS_CURRENT: run on this IBM i as the current user. Checked
+      // first, because it needs no host, user or credential.
+      if (config.db2iAsCurrent) {
+        logger.info(
+          { ...context, transport: "local" },
+          "Initializing IBM i connection pool (local, current user)",
+        );
+        await instance.initializePool(
+          IBM_I_POOL_ID,
+          {
+            host: "localhost",
+            user: "",
+            password: "",
+            local: true,
+            ...(config.db2iJdbcOptions
+              ? { jdbcOptions: config.db2iJdbcOptions }
+              : {}),
+          },
+          context,
+        );
+        logger.info(context, "IBM i connection pool initialized successfully");
+        return;
+      }
+
       // An SSH key (DB2i_SSH_KEY) means SSH: a lease on the shared ssh-single
       // session, no daemon needed and DB2i_PASS is not used.
       const ssh = config.db2iSsh;
