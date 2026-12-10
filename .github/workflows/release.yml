@@ -286,7 +286,7 @@ jobs:
           # The server's release is the repository's "latest". A CLI release
           # never takes that badge from it.
           release() {
-            local pkg=$1 prefix=$2
+            local pkg=$1 suffix=$2
             IFS=: read -r rel pre tag <<< "$3"
             [ "$rel" = "true" ] || return 0
             if gh release view "$tag" >/dev/null 2>&1; then
@@ -312,7 +312,7 @@ jobs:
               FLAGS=(--latest)
             fi
 
-            gh release create "$tag" --verify-tag --title "${prefix}v${tag#*v}" --notes-file "$NOTES" "${FLAGS[@]}"
+            gh release create "$tag" --verify-tag --title "v${tag#*v}${suffix}" --notes-file "$NOTES" "${FLAGS[@]}"
           }
           release server "" "$SERVER"
-          release cli "CLI " "$CLI"
+          release cli " CLI" "$CLI"
