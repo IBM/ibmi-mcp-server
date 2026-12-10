@@ -40,8 +40,7 @@ This repo also ships the **`ibmi` CLI** ([`@ibm/ibmi-cli`](https://www.npmjs.com
 | **`packages/server/`** | MCP server implementation (TypeScript) — `@ibm/ibmi-mcp-server` on npm | [Server README](./packages/server/README.md) |
 | **`packages/cli/`** | `ibmi` command-line interface — `@ibm/ibmi-cli` on npm, released separately and pinned to an exact server version | [CLI README](./packages/cli/README.md) |
 | **`tools/`** | YAML-based SQL tool configurations | [Tools Guide](./tools/README.md) |
-| **`agents/`** | AI agent examples and integrations | [Agents Guide](./agents/README.md) |
-| **`client/`** | Python client examples for testing | [Client README](./client/README.md) |
+| **`client/`** | Short Python client example | [Client README](./client/README.md) |
 | **`deployment/`** | Docker, Podman, OpenShift configs | [Deployment Guide](./deployment/README.md) |
 
 ### Quick Navigation
@@ -49,8 +48,8 @@ This repo also ships the **`ibmi` CLI** ([`@ibm/ibmi-cli`](https://www.npmjs.com
 - [MCP Server](#mcp-server) - Get started with the server
 - [IBM i CLI](#ibm-i-cli) - Terminal-first SQL and tool execution
 - [SQL Tools](#sql-tools) - Create custom SQL tools
-- [AI Agents](#ai-agents) - Use agent frameworks
-- [Python Clients](#python-clients) - Test with Python clients
+- [Test with MCPJam](#test-with-mcpjam) - Try the server and your SQL tools
+- [Use the Server](#use-the-server) - Connect IBM Bob or another client
 - [Deployment](#deployment) - Deploy to production
 - [Setup Mapepire](#setup-mapepire) - Install prerequisite
 
@@ -125,8 +124,9 @@ The MCP Server enables AI agents to execute SQL queries on IBM i systems through
 > **[📖 Full Server Quickstart →](https://ibm-d95bab6e.mintlify.app/quickstart)**
 >
 > **Next Steps:**
+> - [Test with MCPJam](#test-with-mcpjam) - Run the tools from your browser
 > - [Create Custom Tools](https://ibm-d95bab6e.mintlify.app/sql-tools/overview) - Build your own SQL tools
-> - [Connect AI Clients](https://ibm-d95bab6e.mintlify.app/clients/overview) - Integrate with Claude, VSCode, Bob, etc.
+> - [Connect AI Clients](https://ibm-d95bab6e.mintlify.app/clients/overview) - Use the server from IBM Bob, Claude, VSCode, etc.
 >
 > **Additional links:**
 > - [Server README](./packages/server/README.md)
@@ -229,78 +229,23 @@ The `tools/` directory includes ready-to-use configurations:
 
 ---
 
-## AI Agents
+## Test with MCPJam
 
-Pre-built AI agent examples using popular frameworks to interact with IBM i systems through the MCP Server.
+Use [MCPJam Inspector](https://docs.mcpjam.com) to test the server and the SQL tools you write. With the server running, start MCPJam:
 
-### Available Agent Frameworks
+```bash
+npx -y @mcpjam/inspector@latest
+```
 
-| Framework | Language | Use Case | Documentation |
-|-----------|----------|----------|---------------|
-| **Agno** | Python | Production-ready agents with built-in observability | [Agno README](./agents/frameworks/agno/README.md) |
-| **LangChain** | Python | Complex workflows and tool chaining | [LangChain README](./agents/frameworks/langchain/README.md) |
-| **Google ADK** | Python | Google AI ecosystem integration | [Google ADK README](./agents/frameworks/google_adk/README.md) |
-
-### What Agents Can Do
-
-- **System Monitoring**: Real-time performance analysis and health checks
-- **Troubleshooting**: Diagnose issues using natural language queries
-- **Reporting**: Generate system reports and insights
-- **Automation**: Execute administrative tasks through conversation
-
-> [!NOTE]
-> **[📖 Full Documentation: Agents Guide →](https://ibm-d95bab6e.mintlify.app/agents/overview)**
-> 
-> **Additional links:**
-> - [Agents README](./agents/README.md)
+In MCPJam, add a server of type **HTTP** with the URL `http://localhost:3010/mcp`, then open **Inspect** → **Tools** to run its tools. The [MCPJam guide](https://ibm-d95bab6e.mintlify.app/test-with-mcpjam) has the full steps.
 
 ---
 
-## Python Clients
+## Use the Server
 
-Simple Python client examples for testing and interacting with the MCP Server.
+Connect the server to [IBM Bob](https://ibm-d95bab6e.mintlify.app/clients/bob) to work with your IBM i in plain language.
 
-```python
-import asyncio
-from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
-
-async def main():
-    # Connect to a local IBM i MCP server (no authentication)
-    async with streamablehttp_client("http://localhost:3010/mcp") as (
-        read_stream,
-        write_stream,
-        _,
-    ):
-        # Create a client session on the streams
-        async with ClientSession(read_stream, write_stream) as session:
-            # Initialize the connection
-            await session.initialize()
-
-            # List available tools
-            tools = await session.list_tools()
-            for i, tool in enumerate(tools.tools, 1):
-                print(f"{i:2d}. {tool.name}")
-                print(f"    └─ {tool.description}")
-
-            # Execute a tool
-            print("\n" + "=" * 80)
-            print("SYSTEM ACTIVITY RESULT")
-            print("=" * 80)
-            result = await session.call_tool("system_activity", {})
-
-            print(result)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
-
-> [!NOTE]
-> **[📖 Full Documentation: Client README →](https://ibm-d95bab6e.mintlify.app/clients/overview)**
-> 
-> **Additional links:**
-> - [Client README](./client/README.md)
+It also works with [other MCP clients](https://ibm-d95bab6e.mintlify.app/clients/overview) and any agent framework that supports MCP. For a starting point in Python, see the [short example script](./client/README.md). The earlier Agno, LangChain and Google ADK examples are preserved on the [`archive/agent-examples`](https://github.com/IBM/ibmi-mcp-server/tree/archive/agent-examples/agents) branch.
 
 ---
 

@@ -19,6 +19,7 @@
             "pages": [
               "index",
               "quickstart",
+              "test-with-mcpjam",
               "setup-mapepire"
             ]
           },
@@ -97,17 +98,6 @@
         ]
       },
       {
-        "tab": "Agent Integrations",
-        "groups": [
-          {
-            "group": "Getting Started",
-            "pages": [
-              "agents/overview"
-            ]
-          }
-        ]
-      },
-      {
         "tab": "Deployment",
         "groups": [
           {
@@ -127,13 +117,14 @@
             "group": "Client Setup",
             "pages": [
               "clients/overview",
+              "clients/bob",
               "clients/claude-desktop",
               "clients/claude-code",
-              "clients/bob",
               "clients/vscode",
               "clients/cursor",
               "clients/gemini-cli",
-              "clients/cline"
+              "clients/cline",
+              "agents/overview"
             ]
           }
         ]
@@ -159,6 +150,16 @@
       ]
     }
   },
+  "redirects": [
+    {
+      "source": "/agents/security",
+      "destination": "/agents/overview"
+    },
+    {
+      "source": "/agents/agno/:slug*",
+      "destination": "/agents/overview"
+    }
+  ],
   "navbar": {
     "links": [
       {

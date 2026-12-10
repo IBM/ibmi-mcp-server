@@ -1,0 +1,68 @@
+---
+title: "Test with MCPJam"
+description: "Try the IBM i MCP Server and the SQL tools you write in MCPJam Inspector"
+---
+
+[MCPJam Inspector](https://docs.mcpjam.com) is a local app for testing MCP servers. You connect it to the IBM i MCP Server, pick a tool, fill in its parameters and see the rows it returns, so you can check each SQL tool before an AI assistant uses it.
+
+## What you need
+
+- A tools file, such as the `tools/quickstart.yaml` from the [Quick Start](/quickstart).
+- Node.js 22.17 or newer.
+
+## Start MCPJam
+
+Run this in a terminal:
+
+```bash
+npx -y @mcpjam/inspector@latest
+```
+
+MCPJam opens in your browser at `http://127.0.0.1:6274`. You don't need an account. Use this local version or the [desktop app](https://docs.mcpjam.com/installation), because the MCPJam web app reaches only HTTPS servers.
+
+## Connect the server
+
+In the sidebar, open **Servers** (under **Connect** if you are signed in) and select **Add Server**. Name it `ibmi`, then choose how MCPJam reaches it:
+
+<Tabs>
+  <Tab title="HTTP">
+    Use this when the server is already running, as it is after the [Quick Start](/quickstart#step-4-start-the-server). Set **Connection Type** to **HTTP** and enter this URL:
+
+    ```text
+    http://localhost:3010/mcp
+    ```
+  </Tab>
+
+  <Tab title="Stdio">
+    Use this to let MCPJam start the server for you. Set **Connection Type** to **STDIO** and enter this command, with the absolute path of your tools file:
+
+    ```bash
+    npx -y @ibm/ibmi-mcp-server@latest --transport stdio --tools /absolute/path/to/tools/quickstart.yaml
+    ```
+
+    Under **Environment Variables**, add `DB2i_HOST`, `DB2i_USER` and `DB2i_PASS` with the values for your IBM i.
+  </Tab>
+</Tabs>
+
+Select **Add Server**. The server's card shows **Connected**.
+
+## Run a tool
+
+1. Open **Inspect** → **Tools** and select the `ibmi` server.
+2. Select `system_activity`. It takes no parameters; a tool that does shows a field for each one.
+3. Run it. The result holds the rows your IBM i returned, or the error message if the SQL failed.
+
+## Write and test your own tool
+
+Edit your YAML file and save it. The server reloads the file when it changes, so you can run the tool again in MCPJam straight away. If you added or renamed a tool, or changed its parameters, open the server card's **⋯** menu and select **Reconnect** to refresh the list.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Write SQL tools" icon="database" href="/sql-tools/overview">
+    Learn the YAML format for tools and parameters
+  </Card>
+  <Card title="Use IBM Bob" icon="briefcase" href="/clients/bob">
+    Ask questions about your IBM i in IBM Bob
+  </Card>
+</CardGroup>

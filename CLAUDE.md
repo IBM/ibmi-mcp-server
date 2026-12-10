@@ -240,17 +240,15 @@ All commits MUST include a DCO sign-off. Always pass `-s` to `git commit`.
 - Structured logging with Pino - always include RequestContext
 - Error responses use `McpError` with appropriate `JsonRpcErrorCode`
 
-## Python Agents
+## Python Client
 
-Example agents in `agents/` and `client/` directories use Python with `uv`:
+`client/mcp_client.py` is a short example that connects to a running server over HTTP, lists its tools and calls one:
 
 ```bash
-cd client
-uv sync
-uv run python agent.py
+uv run client/mcp_client.py
 ```
 
-These are consumers of the MCP server, not part of the core TypeScript codebase.
+It is a consumer of the MCP server, not part of the core TypeScript codebase. The earlier agent examples are on the `archive/agent-examples` branch.
 
 ## Workflow Preferences
 
