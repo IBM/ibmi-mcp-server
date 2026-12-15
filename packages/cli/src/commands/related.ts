@@ -4,19 +4,34 @@
  */
 
 import { Command } from "commander";
-import { withConnection } from "../utils/command-helpers.js";
+import { getFormat, withConnection } from "../utils/command-helpers.js";
 import { ToolError } from "../utils/exit-codes.js";
+import {
+  addBasicQueryOnlyFlags,
+  refuseWithoutFullAccess,
+} from "../utils/basic-query-only.js";
 import type { SdkContext } from "@ibm/ibmi-mcp-server/tools";
 
 export function registerRelatedCommand(program: Command): void {
-  program
+  const command = program
     .command("related <library> <object>")
     .description("Find objects that depend on a database file")
     .option(
       "--type <type>",
       "Filter by object type (e.g. INDEX, VIEW, TRIGGER, FOREIGN KEY)",
-    )
-    .action(async (library: string, object: string, opts, cmd: Command) => {
+    );
+  addBasicQueryOnlyFlags(command).action(
+    async (library: string, object: string, opts, cmd: Command) => {
+      // SYSTOOLS.RELATED_OBJECTS needs a connection without basic-query-only.
+      if (
+        refuseWithoutFullAccess(
+          getFormat(cmd),
+          cmd.optsWithGlobals(),
+          "related",
+        )
+      ) {
+        return;
+      }
       await withConnection(
         cmd,
         "get_related_objects",
@@ -51,5 +66,6 @@ export function registerRelatedCommand(program: Command): void {
           };
         },
       );
-    });
+    },
+  );
 }

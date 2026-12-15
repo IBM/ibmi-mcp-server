@@ -333,6 +333,7 @@ export class SessionClient implements ServiceQueryExecutor {
     context: RequestContext | undefined,
     rowsToFetch: number | undefined,
     paginate: boolean,
+    fullAccess: boolean,
   ): Promise<unknown> {
     if (this.closed) {
       return toError({
@@ -352,6 +353,7 @@ export class SessionClient implements ServiceQueryExecutor {
         ...(rowsToFetch !== undefined ? { rowsToFetch } : {}),
         paginate,
         ...(typeof toolName === "string" ? { toolName } : {}),
+        ...(fullAccess ? { fullAccess: true } : {}),
       });
     });
   }
@@ -361,10 +363,16 @@ export class SessionClient implements ServiceQueryExecutor {
     params?: BindingValue[],
     context?: RequestContext,
     rowsToFetch?: number,
+    options?: { fullAccess?: boolean },
   ): Promise<QueryResult<T>> {
-    return this.request(query, params, context, rowsToFetch, false) as Promise<
-      QueryResult<T>
-    >;
+    return this.request(
+      query,
+      params,
+      context,
+      rowsToFetch,
+      false,
+      options?.fullAccess === true,
+    ) as Promise<QueryResult<T>>;
   }
 
   executeQueryWithPagination(
@@ -372,6 +380,7 @@ export class SessionClient implements ServiceQueryExecutor {
     params?: BindingValue[],
     context?: RequestContext,
     rowsToFetch?: number,
+    options?: { fullAccess?: boolean },
   ): Promise<PaginatedQueryResult> {
     return this.request(
       query,
@@ -379,6 +388,7 @@ export class SessionClient implements ServiceQueryExecutor {
       context,
       rowsToFetch,
       true,
+      options?.fullAccess === true,
     ) as Promise<PaginatedQueryResult>;
   }
 

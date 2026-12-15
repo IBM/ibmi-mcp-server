@@ -71,6 +71,12 @@ export async function executeMultiSystem(
         user: sys.config.user,
         port: sys.config.port,
         "ignore-unauthorized": sys.config.ignoreUnauthorized,
+        "basic-query-only": sys.config.basicQueryOnly,
+        // Without basic-query-only the user means to write: access=all,
+        // unless DB2i_JDBC_OPTIONS sets access (it overrides this key).
+        ...(sys.config.basicQueryOnly
+          ? {}
+          : { "jdbc-options": { access: "all" } }),
         ...(trust.serverCertFile
           ? { "server-cert-file": trust.serverCertFile }
           : {}),

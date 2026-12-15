@@ -30,20 +30,28 @@ import {
   renderMessage,
 } from "../formatters/output.js";
 import { ExitCode, classifyError, ErrorCode } from "../utils/exit-codes.js";
+import {
+  addBasicQueryOnlyOptions,
+  refuseRemovedReadOnlyFlag,
+} from "../utils/basic-query-only.js";
 
 /**
  * Register `ibmi tool <name>` — dynamic YAML tool execution.
  */
 export function registerToolCommand(program: Command): void {
-  program
+  const command = program
     .command("tool <name>")
     .description("Run a YAML-defined tool by name")
-    .option("--dry-run", "Show resolved SQL and parameters without executing")
+    .option("--dry-run", "Show resolved SQL and parameters without executing");
+  addBasicQueryOnlyOptions(command)
     .allowUnknownOption()
     .allowExcessArguments()
     .action(
       async (name: string, _opts: Record<string, unknown>, cmd: Command) => {
         const format = getFormat(cmd);
+        if (refuseRemovedReadOnlyFlag(format, _opts)) {
+          return;
+        }
 
         try {
           // Resolve --tools paths from global options
@@ -122,7 +130,13 @@ export function registerToolCommand(program: Command): void {
           }
 
           // Execute the tool
-          await executeTool(name, tool, toolParams, cmd);
+          await executeTool(
+            name,
+            tool,
+            toolParams,
+            cmd,
+            config.sources[tool.source]?.["basic-query-only"] === false,
+          );
         } catch (err) {
           const error = err instanceof Error ? err : new Error(String(err));
           const classified = classifyError(error);
@@ -227,6 +241,25 @@ async function handleDryRun(
 }
 
 /**
+ * A basic-query-only refusal of a tool whose YAML source opts out of the
+ * mode: `ibmi tool` runs on the system's connection, so say which flag runs
+ * it the way its source would. Other errors are returned unchanged.
+ */
+function withOptOutHint(error: unknown, sourceOptsOut: boolean): unknown {
+  const details = (error as { details?: Record<string, unknown> } | null)
+    ?.details;
+  if (
+    !sourceOptsOut ||
+    !(error instanceof Error) ||
+    details?.["basicQueryOnly"] !== true
+  ) {
+    return error;
+  }
+  error.message = `${error.message} This tool's YAML source sets basic-query-only: false; run it with --no-basic-query-only.`;
+  return error;
+}
+
+/**
  * Execute a YAML tool against the connected system.
  */
 async function executeTool(
@@ -234,6 +267,7 @@ async function executeTool(
   tool: YamlToolConfig,
   params: Record<string, unknown>,
   cmd: Command,
+  sourceOptsOut: boolean,
 ): Promise<void> {
   if (!tool.statement) {
     renderError(
@@ -304,13 +338,18 @@ async function executeTool(
     // execute() call.
     // Through the query router: the statement goes to the session when the
     // system has one open.
-    const result = tool.fetchAllRows
-      ? await executeQueryWithPagination(processedSql, bindingParams, ctx, {
-          rowsToFetch: tool.rowsToFetch,
-        })
-      : await executeQuery(processedSql, bindingParams, ctx, {
-          rowsToFetch: tool.rowsToFetch,
-        });
+    let result;
+    try {
+      result = tool.fetchAllRows
+        ? await executeQueryWithPagination(processedSql, bindingParams, ctx, {
+            rowsToFetch: tool.rowsToFetch,
+          })
+        : await executeQuery(processedSql, bindingParams, ctx, {
+            rowsToFetch: tool.rowsToFetch,
+          });
+    } catch (error) {
+      throw withOptOutHint(error, sourceOptsOut);
+    }
 
     // The paginated path returns a `truncated` flag when the server hit
     // MAX_PAGINATION_ROWS. Surface it in the output footer so users know

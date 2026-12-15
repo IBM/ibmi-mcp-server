@@ -26,6 +26,11 @@ import {
   classifyError,
 } from "../utils/exit-codes.js";
 import type { SdkContext } from "@ibm/ibmi-mcp-server/tools";
+import {
+  addBasicQueryOnlyOptions,
+  refuseRemovedReadOnlyFlag,
+  withBasicQueryOnlyFlag,
+} from "../utils/basic-query-only.js";
 
 /**
  * Read SQL from stdin (piped input).
@@ -122,13 +127,12 @@ async function confirmExecution(systemNames: string[]): Promise<void> {
 }
 
 export function registerSqlCommand(program: Command): void {
-  program
+  const command = program
     .command("sql [statement]")
     .description("Execute a SQL query against the target system")
     .option("--file <path>", "Read SQL from a file")
-    .option("--limit <n>", "Maximum rows to return")
-    .option("--read-only", "Enforce read-only mode (default: true)", true)
-    .option("--no-read-only", "Allow mutation queries")
+    .option("--limit <n>", "Maximum rows to return");
+  addBasicQueryOnlyOptions(command)
     .option("--dry-run", "Print SQL without executing", false)
     .option(
       "--yes",
@@ -136,6 +140,9 @@ export function registerSqlCommand(program: Command): void {
       false,
     )
     .action(async (statement: string | undefined, opts, cmd: Command) => {
+      if (refuseRemovedReadOnlyFlag(getFormat(cmd), opts)) {
+        return;
+      }
       const sql = resolveSql(statement, opts);
       if (!sql) {
         if (!process.exitCode) {
@@ -258,7 +265,10 @@ async function handleMultiSystemSql(
       const { executeMultiSystem } =
         await import("../utils/multi-connection.js");
 
-      const systems = resolveSystems(systemFlag);
+      // --basic-query-only / --no-basic-query-only apply to every system.
+      const systems = resolveSystems(systemFlag).map((system) =>
+        withBasicQueryOnlyFlag(system, opts),
+      );
 
       // Length limit only: what the statement may do is decided by each
       // system's connection (basic-query-only).

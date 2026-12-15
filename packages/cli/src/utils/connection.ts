@@ -35,6 +35,29 @@ const SHELL_SSH = {
   technique: process.env.DB2i_SSH_TECHNIQUE,
 };
 
+/** `DB2i_JDBC_OPTIONS` from the shell, read when the CLI starts. */
+const SHELL_JDBC_OPTIONS = process.env.DB2i_JDBC_OPTIONS;
+
+/**
+ * The `DB2i_JDBC_OPTIONS` of a system's connection. Without
+ * basic-query-only, `--no-basic-query-only` means "I mean to write": the
+ * connection gets `access=all` unless the shell sets `access` (the MCP
+ * server's built-in pool would default to `access=read call`).
+ */
+function jdbcOptionsFor(basicQueryOnly: boolean): string | undefined {
+  const shell = SHELL_JDBC_OPTIONS?.trim();
+  if (basicQueryOnly) {
+    return shell || undefined;
+  }
+  const setsAccess = (shell ?? "")
+    .split(";")
+    .some((pair) => pair.split("=")[0]?.trim().toLowerCase() === "access");
+  if (setsAccess) {
+    return shell;
+  }
+  return shell ? `${shell.replace(/;+$/, "")};access=all` : "access=all";
+}
+
 function setOrDelete(name: string, value: string | undefined): void {
   if (value) process.env[name] = value;
   else delete process.env[name];
@@ -70,6 +93,12 @@ export function applySystemEnv(
   setOrDelete("DB2i_SSH_TECHNIQUE", config.sshTechnique ?? SHELL_SSH.technique);
   // The pool reads it at each statement; the session host inherits it
   process.env.MCP_POOL_QUERY_TIMEOUT_MS = queryTimeoutMs(config);
+  // Basic-query-only, as the server code reads it when the pool opens.
+  process.env.IBMI_BASIC_QUERY_ONLY = String(config.basicQueryOnly);
+  process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS = String(
+    config.builtinFullAccessTools,
+  );
+  setOrDelete("DB2i_JDBC_OPTIONS", jdbcOptionsFor(config.basicQueryOnly));
 }
 
 /** Whether commands on this system share a session. */

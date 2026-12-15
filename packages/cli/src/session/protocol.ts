@@ -37,6 +37,11 @@ export interface QueryRequest {
   /** Fetch until done, as `executeQueryWithPagination` does. */
   paginate?: boolean;
   toolName?: string;
+  /**
+   * Run on the session's full-access built-in pool (never
+   * basic-query-only), for the statements basic-query-only refuses.
+   */
+  fullAccess?: boolean;
 }
 
 /** An error, as the fields of an `McpError`. */

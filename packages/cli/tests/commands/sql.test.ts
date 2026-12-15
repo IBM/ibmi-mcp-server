@@ -32,12 +32,51 @@ describe("ibmi sql command", () => {
     expect(sql?.options.find((o) => o.long === "--dry-run")).toBeDefined();
   });
 
-  it("should have --read-only and --no-read-only options", () => {
+  it("should have --basic-query-only and --no-basic-query-only options", () => {
     const program = createProgram();
     const sql = program.commands.find((c) => c.name() === "sql");
-    expect(sql?.options.find((o) => o.long === "--read-only")).toBeDefined();
-    expect(sql?.options.find((o) => o.long === "--no-read-only")).toBeDefined();
+    expect(
+      sql?.options.find((o) => o.long === "--basic-query-only"),
+    ).toBeDefined();
+    expect(
+      sql?.options.find((o) => o.long === "--no-basic-query-only"),
+    ).toBeDefined();
   });
+
+  it.each([
+    ["--read-only", "--read-only was removed in 0.8.0; use --basic-query-only"],
+    [
+      "--no-read-only",
+      "--no-read-only was removed in 0.8.0; use --no-basic-query-only",
+    ],
+  ])(
+    "should refuse the removed %s with its replacement",
+    async (flag, text) => {
+      let stderr = "";
+      const write = process.stderr.write;
+      process.stderr.write = ((chunk: string) => {
+        stderr += String(chunk);
+        return true;
+      }) as typeof process.stderr.write;
+      let stdout = "";
+      const writeOut = process.stdout.write;
+      process.stdout.write = ((chunk: string) => {
+        stdout += String(chunk);
+        return true;
+      }) as typeof process.stdout.write;
+      try {
+        const program = createProgram();
+        program.exitOverride();
+        await program.parseAsync(["node", "ibmi", "sql", "SELECT 1", flag]);
+      } finally {
+        process.stderr.write = write;
+        process.stdout.write = writeOut;
+      }
+      expect(stderr + stdout).toContain(text);
+      expect(process.exitCode).toBe(2);
+      process.exitCode = undefined;
+    },
+  );
 
   it("should have --limit option", () => {
     const program = createProgram();
