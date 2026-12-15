@@ -24,6 +24,31 @@ import { ProcessedSQLTool, CachedToolConfig } from "./types.js";
 import { SqlToolsConfig } from "../../schemas/index.js";
 import { SourceConfig } from "../../schemas/index.js";
 import { ToolConfigBuilder } from "./toolConfigBuilder.js";
+import { setAlternateSources } from "../../services/queryRouter.js";
+import {
+  BASIC_QUERY_ONLY_SOURCE_KEY,
+  requestsBasicQueryOnly,
+} from "../../services/basicQueryOnly.js";
+
+/**
+ * Built-in sign-on: the sources whose `basic-query-only` differs from the
+ * primary connection of a signed-on user (`IBMI_BASIC_QUERY_ONLY`, or
+ * `DB2i_JDBC_OPTIONS` sending `access=read only`).
+ */
+export function alternateSourceNames(
+  sources: Record<string, SourceConfig> | undefined,
+): string[] {
+  const primary =
+    config.basicQueryOnly || requestsBasicQueryOnly(config.db2iJdbcOptions);
+  return Object.entries(sources ?? {})
+    .filter(
+      ([, source]) =>
+        (source[BASIC_QUERY_ONLY_SOURCE_KEY] ?? config.basicQueryOnly) !==
+        primary,
+    )
+    .map(([name]) => name)
+    .sort();
+}
 
 /**
  * Result of tool processing operation
@@ -149,6 +174,19 @@ export class ToolProcessor {
 
           // Initialize SQL executor
           SQLToolFactory.initialize(this.sourceManager);
+        }
+
+        // Built-in sign-on: sources whose basic-query-only differs from the
+        // signed-on users' primary connections run on their alternate ones.
+        if (config.oauth.builtin) {
+          const alternate = alternateSourceNames(this.yamlConfig.sources);
+          setAlternateSources(alternate);
+          if (alternate.length > 0) {
+            logger.info(
+              { ...operationContext, sources: alternate },
+              `Sources that run on the signed-on user's second IBM i connection (basic-query-only differs): ${alternate.join(", ")}`,
+            );
+          }
         }
 
         this.isInitialized = true;

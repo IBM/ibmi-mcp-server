@@ -36,7 +36,12 @@ import { isLoopback } from "../http/hostValidation.js";
 import { readSettingFile } from "../http/settingFile.js";
 import type { HttpAuth } from "./lib/authTypes.js";
 import { configurationError, protectedResourceMetadata } from "./oauth.js";
-import { applyBuiltinBasicQueryOnly } from "@/ibmi-mcp-server/services/basicQueryOnly.js";
+import type { JDBCOptions } from "@ibm/mapepire-js";
+import {
+  applyBasicQueryOnly,
+  applyBuiltinBasicQueryOnly,
+  requestsBasicQueryOnly,
+} from "@/ibmi-mcp-server/services/basicQueryOnly.js";
 
 /**
  * Whether the server listens on a loopback address at `host`, however the
@@ -62,6 +67,29 @@ function isLoopbackBind(host: string): boolean {
  *
  * @throws {McpError} `ConfigurationError` saying what to change.
  */
+/**
+ * The JDBC options of a grant's alternate connection: `DB2i_JDBC_OPTIONS`
+ * with the opposite basic-query-only setting. Without basic-query-only it
+ * gets no `access` (the signed-on user's own authority: it serves YAML
+ * sources with `basic-query-only: false` and the built-ins that need it).
+ * `null` when the options make that impossible: an `access` that would
+ * conflict, or `access=read only` that would keep it basic-query-only.
+ */
+function alternateSignOnJdbcOptions(): JDBCOptions | null {
+  const basicQueryOnly = !config.basicQueryOnly;
+  try {
+    const options =
+      applyBasicQueryOnly(
+        config.db2iJdbcOptions,
+        basicQueryOnly,
+        "the alternate sign-on connections (DB2i_JDBC_OPTIONS)",
+      ) ?? {};
+    return !basicQueryOnly && requestsBasicQueryOnly(options) ? null : options;
+  } catch {
+    return null;
+  }
+}
+
 export function createBuiltinMapepireClient(): MapepireClient {
   const { host, port, serverCertFile, caFile } = config.oauth.mapepire;
 
@@ -159,6 +187,7 @@ export function createBuiltinMapepireClient(): MapepireClient {
       config.basicQueryOnly,
       "the built-in sign-on connections (DB2i_JDBC_OPTIONS)",
     ),
+    alternateJdbcOptions: alternateSignOnJdbcOptions(),
   });
   if (ignoreUnauthorized) {
     logger.warning(

@@ -2516,3 +2516,336 @@ describe("log lines", () => {
     );
   });
 });
+
+describe("the alternate connection", () => {
+  /** A client whose primary connections are basic-query-only, as by default. */
+  function clientWithAlternate(
+    alternateJdbcOptions: Record<string, unknown> | null = {},
+    jdbcOptions: Record<string, unknown> = { access: "read only" },
+  ): MapepireClient {
+    return createMapepireClient({
+      host: "127.0.0.1",
+      port: fake.port,
+      trust: { kind: "pin", pem: Buffer.from(fake.certPem) },
+      jdbcOptions,
+      alternateJdbcOptions,
+    });
+  }
+
+  const alternateConnects = () =>
+    fake.connects.filter(({ application }) => application?.endsWith("/alt"));
+
+  /**
+   * Signs on, asks for the alternate connection once (the call fails), and
+   * refreshes: the refresh opens it. Returns the grant and its new tokens.
+   */
+  async function withAlternate(grants: GrantManager) {
+    const signedOn = await grant(grants);
+    await rejection(
+      grants.executeQuery(
+        signedOn.grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(await grants.authenticate(signedOn.accessToken)).toBe(
+      "connection_closed",
+    );
+    const next = tokens(await refresh(grants, signedOn.refreshToken));
+    await until(() => alternateConnects().length === 1);
+    expect(typeof (await grants.authenticate(next.accessToken))).toBe("object");
+    return { ...signedOn, ...next };
+  }
+
+  it("is not opened at sign-on", async () => {
+    const grants = manager(clientWithAlternate());
+    await grant(grants);
+
+    expect(fake.connects).toHaveLength(1);
+    expect(grants.status().openConnections).toBe(1);
+  });
+
+  it("is asked for by a failed call, and opened by the refresh that follows", async () => {
+    const grants = manager(clientWithAlternate());
+    const { grantId, accessToken, refreshToken } = await grant(grants);
+
+    const first = await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(first.code).toBe(JsonRpcErrorCode.ServiceUnavailable);
+    expect(first.message).toMatch(/second IBM i connection.*Retry the call/);
+    // Nothing was opened or sent for it yet.
+    expect(fake.connects).toHaveLength(1);
+
+    expect(await grants.authenticate(accessToken)).toBe("connection_closed");
+    const next = tokens(await refresh(grants, refreshToken));
+    await until(() => alternateConnects().length === 1);
+
+    // Its own job, with the alternate options (no access=read only).
+    expect(alternateConnects()[0]).toMatchObject({
+      profile: "TESTUSER",
+      passwordMatched: true,
+      application: `ibmi-mcp/${grantId}/alt`,
+      props: "prompt=false",
+    });
+    expect(fake.connects[0]?.props).toBe("prompt=false;access=read only");
+
+    expect(typeof (await grants.authenticate(next.accessToken))).toBe("object");
+    const result = await grants.executeQuery(
+      grantId,
+      "VALUES 1",
+      [],
+      undefined,
+      undefined,
+      "alternate",
+    );
+    expect(result.success).toBe(true);
+    expect(grants.status().openConnections).toBe(2);
+    expect(logged("alternate_opened")).toHaveLength(1);
+  });
+
+  it("zero-fills the password it was opened with", async () => {
+    const grants = manager(clientWithAlternate());
+    await withAlternate(grants);
+
+    expect(results(unseal)).toHaveLength(1);
+    expect(results(unseal).every(allZero)).toBe(true);
+  });
+
+  it("leaves the primary connection to the calls that do not ask for it", async () => {
+    const grants = manager(clientWithAlternate());
+    const { grantId, accessToken } = await grant(grants);
+
+    await grants.executeQuery(grantId, "VALUES 1");
+
+    expect(await grants.authenticate(accessToken)).not.toBe(
+      "connection_closed",
+    );
+    expect(alternateConnects()).toEqual([]);
+  });
+
+  it("closes on its own idle time, while the primary one is in use", async () => {
+    fakeTimers();
+    const grants = manager(clientWithAlternate());
+    grants.start();
+    const { grantId } = await withAlternate(grants);
+
+    clock += 6 * MINUTE;
+    await grants.executeQuery(grantId, "VALUES 1");
+    await sweepAfter(4 * MINUTE);
+    await until(() => grants.status().openConnections === 1);
+
+    expect(logged("alternate_closed")).toEqual([
+      expect.objectContaining({ reason: "idle" }),
+    ]);
+    // The primary one was used 4 minutes ago: still open.
+    expect((await grants.executeQuery(grantId, "VALUES 1")).success).toBe(true);
+  });
+
+  it("closes with the grant", async () => {
+    const grants = manager(clientWithAlternate());
+    const { refreshToken } = await withAlternate(grants);
+    expect(grants.status().openConnections).toBe(2);
+
+    await grants.revoke(Buffer.from(refreshToken));
+
+    await until(() => fake.openSockets === 0);
+    expect(grants.status().openConnections).toBe(0);
+    expect(logged("alternate_closed")).toEqual([
+      expect.objectContaining({ reason: "grant_ended" }),
+    ]);
+  });
+
+  it("counts toward OAUTH_MAX_CONNECTIONS, and does not loop at the limit", async () => {
+    config.oauth.maxConnections = 1;
+    const grants = manager(clientWithAlternate());
+    const { grantId, accessToken, refreshToken } = await grant(grants);
+    await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(await grants.authenticate(accessToken)).toBe("connection_closed");
+
+    // The refresh works; the alternate connection is not opened.
+    const next = tokens(await refresh(grants, refreshToken));
+    await settle();
+    expect(alternateConnects()).toEqual([]);
+    expect(logged("alternate_failed")).toEqual([
+      expect.objectContaining({ reason: "at_capacity" }),
+    ]);
+
+    // The call says why, and no refresh is asked for meanwhile.
+    const error = await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(error.message).toMatch(/OAUTH_MAX_CONNECTIONS/);
+    expect(typeof (await grants.authenticate(next.accessToken))).toBe("object");
+  });
+
+  it("refused by Mapepire: the grant stays, the calls say why, nothing counts as a failed sign-on", async () => {
+    const grants = manager(clientWithAlternate());
+    const { grantId, accessToken, refreshToken } = await grant(grants);
+    await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(await grants.authenticate(accessToken)).toBe("connection_closed");
+    // The IBM i accepts only basic-query-only connections for the user now.
+    fake.signOn.TESTUSER = "basic_query_only";
+
+    const next = tokens(await refresh(grants, refreshToken));
+    await until(() => logged("alternate_failed").length === 1);
+
+    expect(logged("alternate_failed")[0]).toMatchObject({
+      reason: "not_permitted",
+    });
+    const error = await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(error.message).toMatch(/Mapepire server refused it/);
+    // The grant and its primary connection are fine; no refresh loop.
+    expect(typeof (await grants.authenticate(next.accessToken))).toBe("object");
+    expect((await grants.executeQuery(grantId, "VALUES 1")).success).toBe(true);
+    expect(rejectedAtFake()).toBe(0);
+  });
+
+  it("fails closed when it is the basic-query-only one and the server is too old", async () => {
+    // Primary not basic-query-only (IBMI_BASIC_QUERY_ONLY=false): the
+    // alternate one is, and gets the version check.
+    const grants = manager(
+      clientWithAlternate({ access: "read only" }, { access: "read call" }),
+    );
+    const { grantId, accessToken, refreshToken } = await grant(grants);
+    fake.version = "2.5.1";
+    await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(await grants.authenticate(accessToken)).toBe("connection_closed");
+
+    tokens(await refresh(grants, refreshToken));
+    await until(() => logged("alternate_failed").length === 1);
+
+    expect(logged("alternate_failed")[0]).toMatchObject({
+      reason: "not_permitted",
+    });
+    expect(grants.status().openConnections).toBe(1);
+  });
+
+  it("is refused as mapepire when no alternate options exist", async () => {
+    const grants = manager(clientWithAlternate(null));
+    const { grantId, accessToken, refreshToken } = await grant(grants);
+    await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(await grants.authenticate(accessToken)).toBe("connection_closed");
+
+    tokens(await refresh(grants, refreshToken));
+    await until(() => logged("alternate_failed").length === 1);
+
+    expect(alternateConnects()).toEqual([]);
+    expect(logged("alternate_failed")[0]).toMatchObject({
+      reason: "not_permitted",
+    });
+  });
+
+  it("a rejected password ends the grant, as for the primary connection", async () => {
+    const grants = manager(clientWithAlternate());
+    const { grantId, accessToken, refreshToken } = await grant(grants);
+    await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+    expect(await grants.authenticate(accessToken)).toBe("connection_closed");
+    fake.accounts.TESTUSER = CHANGED_PASSWORD;
+
+    tokens(await refresh(grants, refreshToken));
+    await until(() => logged("grant_ended").length === 1);
+
+    expect(logged("grant_ended")[0]).toMatchObject({
+      reason: "reconnect_rejected",
+    });
+    expect(results(unseal).every(allZero)).toBe(true);
+  });
+
+  it("reopens with the primary one in the same refresh, with one unsealed password", async () => {
+    fakeTimers();
+    const grants = manager(clientWithAlternate());
+    const { grantId, refreshToken } = await idleGrant(grants);
+    await rejection(
+      grants.executeQuery(
+        grantId,
+        "VALUES 1",
+        [],
+        undefined,
+        undefined,
+        "alternate",
+      ),
+    );
+
+    const next = tokens(await refresh(grants, refreshToken));
+    await until(() => alternateConnects().length === 1);
+
+    // Waits for the reconnect in flight.
+    expect(typeof (await grants.authenticate(next.accessToken))).toBe("object");
+    expect(fake.connects).toHaveLength(3);
+    expect(results(unseal)).toHaveLength(1);
+    expect(results(unseal).every(allZero)).toBe(true);
+    expect(grants.status().openConnections).toBe(2);
+  });
+});

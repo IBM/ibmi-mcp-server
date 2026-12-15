@@ -24,6 +24,7 @@ import {
   type RequestContext,
 } from "@/utils/internal/requestContext.js";
 import type {
+  GrantConnection,
   GrantId,
   GrantQueryExecutor,
   PaginatedQueryResult,
@@ -36,6 +37,7 @@ import {
   BUILTIN_FULL_ACCESS_SOURCE,
   BUILTIN_SOURCE,
   isBasicQueryRefusal,
+  requestsBasicQueryOnly,
 } from "./basicQueryOnly.js";
 import {
   IBMiConnectionPool,
@@ -82,6 +84,44 @@ export interface ServiceQueryExecutor {
     rowsToFetch?: number,
     options?: BuiltinPoolOptions,
   ): Promise<PaginatedQueryResult>;
+}
+
+/**
+ * Built-in sign-on: the YAML sources whose `basic-query-only` differs from
+ * the signed-on users' primary connections, and so run on their alternate
+ * connections. Set by the YAML tool processor each time the tools load.
+ */
+let alternateSources: ReadonlySet<string> = new Set();
+
+/** Sets the sources that run on the alternate connection of a grant. */
+export function setAlternateSources(names: Iterable<string>): void {
+  alternateSources = new Set(names);
+}
+
+/**
+ * Built-in sign-on: which of the caller's connections a statement runs on,
+ * as the last argument of a grant call (`undefined` for the primary one).
+ * The alternate one serves the sources whose setting differs, and the
+ * built-in tools that need a connection without basic-query-only while the
+ * primary one is basic-query-only.
+ */
+function grantConnection({
+  source,
+  fullAccess,
+}: QueryRouteOptions): GrantConnection | undefined {
+  if (source !== undefined) {
+    return alternateSources.has(source) ? "alternate" : undefined;
+  }
+  return fullAccess && builtinConnectionIsBasicQueryOnly()
+    ? "alternate"
+    : undefined;
+}
+
+/** Whether a statement without a source goes to a basic-query-only connection. */
+function builtinConnectionIsBasicQueryOnly(): boolean {
+  return (
+    config.basicQueryOnly || requestsBasicQueryOnly(config.db2iJdbcOptions)
+  );
 }
 
 /**
@@ -217,7 +257,7 @@ async function routeQuery<T>(
       query,
       params,
       context,
-      rowsToFetch,
+      ...given(rowsToFetch, grantConnection(options)),
     );
   }
   if (source === undefined) {
@@ -292,7 +332,7 @@ async function routeQueryWithPagination(
       query,
       params,
       context,
-      rowsToFetch,
+      ...given(rowsToFetch, grantConnection(options)),
     );
   }
   if (source === undefined) {

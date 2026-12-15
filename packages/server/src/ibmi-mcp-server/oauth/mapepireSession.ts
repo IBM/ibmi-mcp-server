@@ -558,30 +558,45 @@ async function signOn(
  *   outside the allowlist or the certificate file holds no certificate.
  */
 export function createMapepireClient(target: MapepireTarget): MapepireClient {
-  const props = connectProps(target.jdbcOptions);
   const createConnection = connectionFactory(target);
   const url = `wss://${target.host}:${target.port}/db/`;
-  const versionTarget = requestsBasicQueryOnly(target.jdbcOptions)
-    ? `${target.host}:${target.port}`
-    : undefined;
+  const hostPort = `${target.host}:${target.port}`;
+  /** The connect properties and version target of one kind of connection. */
+  const kind = (options: JDBCOptions | undefined) => ({
+    props: connectProps(options),
+    versionTarget: requestsBasicQueryOnly(options) ? hostPort : undefined,
+  });
+  const primary = kind(target.jdbcOptions);
+  const alternate =
+    target.alternateJdbcOptions === undefined ||
+    target.alternateJdbcOptions === null
+      ? undefined
+      : kind(target.alternateJdbcOptions);
   // Sign-ons run in this scope, not in the context of whichever request
   // carried the password: an open socket keeps its creation context alive.
   const scope = new AsyncResource("MapepireSession");
   const signingOn = new Set<Session>();
   return {
-    signOn: (profile, password, grantId) =>
-      scope.runInAsyncScope(
+    signOn: (profile, password, grantId, connection = "primary") => {
+      const chosen = connection === "alternate" ? alternate : primary;
+      if (!chosen) {
+        // No alternate connection can be opened with these settings.
+        return Promise.resolve({ class: "mapepire" });
+      }
+      return scope.runInAsyncScope(
         signOn,
         undefined,
         url,
         createConnection,
-        props,
+        chosen.props,
         signingOn,
-        versionTarget,
+        chosen.versionTarget,
         profile,
         password,
-        grantId,
-      ),
+        // Tells the two jobs of a grant apart in WRKACTJOB.
+        connection === "alternate" ? `${grantId}/alt` : grantId,
+      );
+    },
     abort() {
       for (const session of signingOn) {
         session.terminate("closed");
