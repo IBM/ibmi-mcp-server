@@ -108,7 +108,7 @@ const codeOnly = (sql) =>
     (m) => m.replace(/[^\n\r]/g, " "),
   );
 
-function checkStatement(toolName, tool, report) {
+function checkStatement(toolName, tool, report, sources = {}) {
   const { statement } = tool;
   const params = tool.parameters ?? [];
   const at = `tools.${toolName}`;
@@ -177,10 +177,23 @@ function checkStatement(toolName, tool, report) {
     }
   }
 
-  const firstWord = statement.trim().split(/\s+/)[0].toUpperCase();
-  if (tool.security?.readOnly !== false && !["SELECT", "WITH", "VALUES"].includes(firstWord)) {
+  if (tool.security && Object.prototype.hasOwnProperty.call(tool.security, "readOnly")) {
+    report.error(
+      `${at}: security.readOnly was removed in 0.8.0; the server refuses to load the file. Basic-query-only is set on the source: sources.${tool.source}.basic-query-only (default true)`,
+    );
+  }
+
+  // On a basic-query-only source, mapepire-server allows only SELECT / WITH
+  // over tables and views with unqualified built-in functions.
+  const basicQueryOnly = sources[tool.source]?.["basic-query-only"] !== false;
+  const firstWord = codeOnly(statement).trim().split(/\s+/)[0].toUpperCase();
+  if (basicQueryOnly && !["SELECT", "WITH"].includes(firstWord)) {
     report.warn(
-      `${at}: statement starts with ${firstWord} but security.readOnly is not false; the server treats it as a write and will reject it`,
+      `${at}: statement starts with ${firstWord} on a basic-query-only source; mapepire-server will refuse it. Point the tool at a source with basic-query-only: false if it needs to write or CALL`,
+    );
+  } else if (basicQueryOnly && /\b[A-Z_][A-Z0-9_#$@]*\.[A-Z_][A-Z0-9_#$@]*\s*\(/i.test(codeOnly(statement))) {
+    report.warn(
+      `${at}: statement calls a schema-qualified function (for example TABLE(QSYS2....())) on a basic-query-only source; mapepire-server will refuse it. Use a catalog view, or a source with basic-query-only: false`,
     );
   }
 }
@@ -222,7 +235,7 @@ for (const file of files) {
         }
       }
       for (const [name, tool] of Object.entries(config.tools ?? {})) {
-        checkStatement(name, tool, report);
+        checkStatement(name, tool, report, config.sources ?? {});
       }
       configs.push({ rel, config });
     }
