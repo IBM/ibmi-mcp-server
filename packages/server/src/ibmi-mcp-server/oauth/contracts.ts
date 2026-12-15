@@ -269,8 +269,12 @@ export interface MapepireClient {
    * credentials in the upgrade request, and one `connect` request with
    * `application: "ibmi-mcp/<grantId>"` and, as its properties,
    * `prompt=false` followed by the target's JDBC options. One call is one
-   * IBM i sign-on attempt; nothing is retried. The Mapepire version is never
-   * asked for.
+   * IBM i sign-on attempt; nothing is retried. When the JDBC options ask for
+   * basic-query-only (`access=read only`), one `getversion` follows a
+   * successful `connect`, once per `host:port` until it succeeds: a server
+   * older than 2.6.0, or one that does not say, ends the session and the
+   * outcome is `mapepire`. So is a connect refused because the IBM i only
+   * accepts basic-query-only connections.
    *
    * @param profile - Upper-case profile name that passed the syntax check.
    * @param password - Read, never kept, never modified: the caller zero-fills it.

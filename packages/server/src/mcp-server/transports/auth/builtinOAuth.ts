@@ -36,6 +36,7 @@ import { isLoopback } from "../http/hostValidation.js";
 import { readSettingFile } from "../http/settingFile.js";
 import type { HttpAuth } from "./lib/authTypes.js";
 import { configurationError, protectedResourceMetadata } from "./oauth.js";
+import { applyBuiltinBasicQueryOnly } from "@/ibmi-mcp-server/services/basicQueryOnly.js";
 
 /**
  * Whether the server listens on a loopback address at `host`, however the
@@ -151,7 +152,13 @@ export function createBuiltinMapepireClient(): MapepireClient {
         : caFile
           ? { kind: "ca", pem: readSettingFile("DB2i_CA_FILE", caFile) }
           : { kind: "default" },
-    jdbcOptions: config.db2iJdbcOptions,
+    // access=read only when basic-query-only (the default), else
+    // access=read call unless DB2i_JDBC_OPTIONS sets access.
+    jdbcOptions: applyBuiltinBasicQueryOnly(
+      config.db2iJdbcOptions,
+      config.basicQueryOnly,
+      "the built-in sign-on connections (DB2i_JDBC_OPTIONS)",
+    ),
   });
   if (ignoreUnauthorized) {
     logger.warning(

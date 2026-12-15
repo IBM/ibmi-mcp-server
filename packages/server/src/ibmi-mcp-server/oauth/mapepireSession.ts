@@ -42,6 +42,12 @@ import {
   type SignOnOutcome,
 } from "./contracts.js";
 import { secretBuffer } from "./sealing.js";
+import { logger } from "@/utils/internal/logger.js";
+import { requestContextService } from "@/utils/internal/requestContext.js";
+import {
+  mapepireVersionGate,
+  requestsBasicQueryOnly,
+} from "../services/basicQueryOnly.js";
 
 /**
  * The `DB2i_JDBC_OPTIONS` keys a grant connection may carry. Anything else
@@ -65,6 +71,9 @@ const MAPEPIRE_REFUSALS = [
   "Connection refused by security rule",
   "Invalid Password",
   "Not connected",
+  // The IBM i only accepts basic-query-only connections, and this one did
+  // not ask for the mode (IBMI_BASIC_QUERY_ONLY=false).
+  "Only basic queries are allowed",
 ];
 
 /** Rows in a page when the caller names no number: what mapepire-js asks for. */
@@ -431,15 +440,70 @@ function classify(
 }
 
 /**
- * One WebSocket connect and one `connect` request. Never retried; never rejects.
+ * Whether the mapepire-server behind a basic-query-only connection can
+ * enforce the mode: version 2.6.0 or later (MIN_MAPEPIRE_BQO_VERSION), asked
+ * with `getversion` once the sign-on succeeded. A successful check is
+ * remembered per `host:port`, so later sign-ons do not ask again. Nothing of
+ * the sign-on is logged: only the target and the version check's own error.
+ */
+async function serverSupportsBasicQueryOnly(
+  session: Session,
+  target: string,
+): Promise<boolean> {
+  try {
+    const outcome = await mapepireVersionGate.require(
+      target,
+      "the built-in sign-on connections",
+      async () => {
+        const answer = await session.request(
+          { type: "getversion" },
+          CONNECT_REPLY_TIMEOUT_MS,
+        );
+        if (typeof answer === "string" || answer.success !== true) {
+          throw new Error("getversion failed");
+        }
+        return typeof answer.version === "string" ? answer.version : undefined;
+      },
+    );
+    if (!outcome.cached) {
+      logger.info(
+        requestContextService.createRequestContext({
+          operation: "MapepireVersionCheck",
+          mapepireServer: target,
+        }),
+        `mapepire-server at ${target} is ${outcome.version} (basic-query-only supported)`,
+      );
+    }
+    return true;
+  } catch (error) {
+    logger.error(
+      requestContextService.createRequestContext({
+        operation: "MapepireVersionCheck",
+        mapepireServer: target,
+      }),
+      error instanceof Error
+        ? error.message
+        : "mapepire-server version check failed",
+    );
+    return false;
+  }
+}
+
+/**
+ * One WebSocket connect and one `connect` request, then, for a
+ * basic-query-only connection, the version check. Never retried; never
+ * rejects.
  *
  * @param signingOn - Holds the session for as long as this runs.
+ * @param versionTarget - `host:port` to check the version of; undefined
+ *   when the connection is not basic-query-only.
  */
 async function signOn(
   url: string,
   createConnection: () => tls.TLSSocket,
   props: string,
   signingOn: Set<Session>,
+  versionTarget: string | undefined,
   profile: string,
   password: Buffer,
   grantId: GrantId,
@@ -471,6 +535,15 @@ async function signOn(
       session.terminate("closed");
       return outcome;
     }
+    // An older mapepire-server accepts access=read only but does not check
+    // statements: such a connection fails closed, like a Mapepire refusal.
+    if (
+      versionTarget !== undefined &&
+      !(await serverSupportsBasicQueryOnly(session, versionTarget))
+    ) {
+      session.terminate("closed");
+      return { class: "mapepire" };
+    }
     session.jobName = outcome.job;
     return { class: "ok", session };
   } finally {
@@ -488,6 +561,9 @@ export function createMapepireClient(target: MapepireTarget): MapepireClient {
   const props = connectProps(target.jdbcOptions);
   const createConnection = connectionFactory(target);
   const url = `wss://${target.host}:${target.port}/db/`;
+  const versionTarget = requestsBasicQueryOnly(target.jdbcOptions)
+    ? `${target.host}:${target.port}`
+    : undefined;
   // Sign-ons run in this scope, not in the context of whichever request
   // carried the password: an open socket keeps its creation context alive.
   const scope = new AsyncResource("MapepireSession");
@@ -501,6 +577,7 @@ export function createMapepireClient(target: MapepireTarget): MapepireClient {
         createConnection,
         props,
         signingOn,
+        versionTarget,
         profile,
         password,
         grantId,
