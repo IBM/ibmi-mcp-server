@@ -136,6 +136,13 @@ export function classifyError(error: Error): ClassifiedError {
 
   if (systemCode && CONNECTION_CODE.test(systemCode)) return connection();
 
+  // A statement mapepire-server's basic-query-only mode refused. Checked
+  // before the SQLSTATE: Mapepire reports the refusal with one (42505).
+  const { details: errorDetails } = error as {
+    details?: Record<string, unknown>;
+  };
+  if (errorDetails?.["basicQueryOnly"] === true) return security();
+
   const msg = error.message;
   const sqlState = SQLSTATE_SUFFIX.exec(msg)?.[1];
   if (sqlState) {

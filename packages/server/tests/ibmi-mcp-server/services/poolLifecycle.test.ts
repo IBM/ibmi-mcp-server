@@ -663,6 +663,31 @@ describe("dropped connections – recover once", () => {
   });
 });
 
+describe("basic-query-only refusal – a healthy answer", () => {
+  it("keeps the pool and its connections after a refused statement", async () => {
+    const sources = await newSource();
+    await run(sources);
+    const pool = sources.mapepirePool("src")!;
+
+    reply.mockImplementationOnce((request) => ({
+      id: request.id,
+      success: false,
+      error: "Only basic queries are allowed",
+      sql_state: "42505",
+      sql_rc: -99999,
+    }));
+    await expect(run(sources, "DELETE FROM X")).rejects.toThrow(
+      /Only basic queries are allowed/,
+    );
+
+    expect((await run(sources)).success).toBe(true);
+    expect(sources.mapepirePool("src")).toBe(pool);
+    // The two connections of the first initialization, and no more
+    expect(signOn).toHaveBeenCalledTimes(2);
+    expect(sources.getHealthSummary().src?.healthStatus).toBe("healthy");
+  });
+});
+
 describe("one dropped connection – fails its own statement only", () => {
   beforeEach(() => {
     config.poolTimeouts.queryTimeoutMs = 30_000;

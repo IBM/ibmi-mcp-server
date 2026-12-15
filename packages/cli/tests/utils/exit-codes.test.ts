@@ -209,6 +209,36 @@ describe("classifyError — structured information first", () => {
     expect(database.errorCode).toBe(ErrorCode.SQL_ERROR);
   });
 
+  it("should classify a basic-query-only refusal as SECURITY, before its SQLSTATE", () => {
+    // Translated by the server: Forbidden with details.basicQueryOnly
+    const translated = classifyError(
+      new ToolError(
+        {
+          code: "-32005",
+          message:
+            "Statement refused by mapepire-server basic-query-only mode. Only basic queries are allowed: SELECT or WITH over tables and views, with unqualified built-in functions.",
+          details: { basicQueryOnly: true, sqlState: "42505" },
+        },
+        "failed",
+      ),
+    );
+    expect(translated.exitCode).toBe(ExitCode.SECURITY);
+    expect(translated.errorCode).toBe(ErrorCode.SECURITY_VIOLATION);
+
+    // The details decide even when the message ends with Mapepire's SQLSTATE
+    const withState = classifyError(
+      new ToolError(
+        {
+          code: "-32010",
+          message: "Only basic queries are allowed, 42505, -99999",
+          details: { basicQueryOnly: true },
+        },
+        "failed",
+      ),
+    );
+    expect(withState.exitCode).toBe(ExitCode.SECURITY);
+  });
+
   it("should use the fallback message when a tool reports no error", () => {
     const error = new ToolError(undefined, "Failed to list schemas");
     expect(error.message).toBe("Failed to list schemas");

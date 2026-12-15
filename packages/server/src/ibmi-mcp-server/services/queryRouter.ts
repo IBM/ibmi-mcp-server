@@ -31,6 +31,11 @@ import type {
 } from "../oauth/contracts.js";
 import { SqlSecurityValidator } from "../utils/security/sqlSecurityValidator.js";
 import { AuthenticatedPoolManager } from "./authenticatedPoolManager.js";
+import {
+  basicQueryRefusalError,
+  BUILTIN_SOURCE,
+  isBasicQueryRefusal,
+} from "./basicQueryOnly.js";
 import { IBMiConnectionPool } from "./connectionPool.js";
 import { SourceManager } from "./sourceManager.js";
 
@@ -134,12 +139,32 @@ function validate(
 }
 
 /**
+ * The source a refusal names: the YAML source, or the built-in pool.
+ */
+function refusingSource({ source }: QueryRouteOptions): string {
+  return source ?? BUILTIN_SOURCE;
+}
+
+/**
+ * Reports a statement mapepire-server's basic-query-only mode refused as one
+ * `Forbidden` error, whichever connection it ran on. Other errors are
+ * rethrown unchanged.
+ */
+function translateRefusal(error: unknown, options: QueryRouteOptions): never {
+  if (isBasicQueryRefusal(error)) {
+    throw basicQueryRefusalError(refusingSource(options));
+  }
+  throw error;
+}
+
+/**
  * Runs a statement and returns its one page of rows.
  *
  * @throws {McpError} `Unauthorized` in built-in OAuth mode when the caller
  *   has no grant or its connection is closed; `ValidationError` when
- *   `securityConfig` refuses the statement; otherwise what the connection
- *   reports.
+ *   `securityConfig` refuses the statement; `Forbidden` (with
+ *   `details.basicQueryOnly`) when mapepire-server's basic-query-only mode
+ *   refuses it; otherwise what the connection reports.
  */
 export async function executeQuery<T = unknown>(
   query: string,
@@ -147,8 +172,21 @@ export async function executeQuery<T = unknown>(
   context?: RequestContext,
   options: PoolRouteOptions = {},
 ): Promise<QueryResult<T>> {
-  const { source, securityConfig, rowsToFetch } = options;
   validate(query, options, context);
+  try {
+    return await routeQuery<T>(query, params, context, options);
+  } catch (error) {
+    translateRefusal(error, options);
+  }
+}
+
+async function routeQuery<T>(
+  query: string,
+  params: BindingValue[] | undefined,
+  context: RequestContext | undefined,
+  options: PoolRouteOptions,
+): Promise<QueryResult<T>> {
+  const { source, securityConfig, rowsToFetch } = options;
 
   if (config.oauth.builtin) {
     const { executor, grantId } = callerGrant();
@@ -209,8 +247,21 @@ export async function executeQueryWithPagination(
   context?: RequestContext,
   options: PoolRouteOptions = {},
 ): Promise<PaginatedQueryResult> {
-  const { source, securityConfig, rowsToFetch } = options;
   validate(query, options, context);
+  try {
+    return await routeQueryWithPagination(query, params, context, options);
+  } catch (error) {
+    translateRefusal(error, options);
+  }
+}
+
+async function routeQueryWithPagination(
+  query: string,
+  params: BindingValue[] | undefined,
+  context: RequestContext | undefined,
+  options: PoolRouteOptions,
+): Promise<PaginatedQueryResult> {
+  const { source, securityConfig, rowsToFetch } = options;
 
   if (config.oauth.builtin) {
     const { executor, grantId } = callerGrant();
