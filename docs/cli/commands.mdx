@@ -9,8 +9,11 @@ All commands follow the pattern `ibmi <command> [arguments] [options]`.
 |---------|-----------|
 | `--system`, `--format`, `--raw`, `--stream`, `--tools`, `--no-color` | Every command |
 | `--watch`, `--output`, `--fresh` | `sql`, `tool`, `schemas`, `tables`, `columns`, `related`, `describe`, `validate` |
+| `--basic-query-only`, `--no-basic-query-only` | `sql`, `tool`, `validate`, `describe`, `related` |
 
 `--fresh` connects for this command only, instead of using the system's [session](/cli/sessions).
+
+`--basic-query-only` / `--no-basic-query-only` override the system's [`basicQueryOnly`](/cli/configuration#basic-query-only) (default `true`) for one command, in both directions. See [Basic-query-only mode](#basic-query-only-mode).
 
 ---
 
@@ -26,14 +29,14 @@ ibmi sql --file query.sql
 cat query.sql | ibmi sql
 ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE" --dry-run
 ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE" --format csv --output results.csv
-ibmi sql "SELECT JOB_NAME FROM TABLE(QSYS2.ACTIVE_JOB_INFO())" --watch 5
+ibmi sql "SELECT * FROM QSYS2.SYSTEM_STATUS_INFO" --watch 5
 ```
 
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--file <path>` | Read SQL from a file | — |
 | `--limit <n>` | Maximum rows returned | system `maxRows` (5000) |
-| `--read-only` / `--no-read-only` | Enforce or disable read-only mode | `--read-only` |
+| `--basic-query-only` / `--no-basic-query-only` | Connect with or without basic-query-only mode | the system's `basicQueryOnly` (`true`) |
 | `--dry-run` | Print resolved SQL without executing | — |
 | `--yes` | Skip the prompt for systems with `confirm: true` | — |
 
@@ -42,7 +45,7 @@ ibmi sql "SELECT JOB_NAME FROM TABLE(QSYS2.ACTIVE_JOB_INFO())" --watch 5
 **Row limit:** results stop at `--limit`, or at the system's `maxRows` when you don't pass it. When rows were left out, the table footer says so and `meta.hasMore` is `true` in JSON.
 
 <Note>
-Read-only mode is enabled by default. To execute INSERT, UPDATE, DELETE, or DDL statements, pass `--no-read-only` explicitly. A system configured with `readOnly: true` stays read-only even with `--no-read-only`.
+Basic-query-only mode is on by default: the IBM i Mapepire server allows only SELECT or WITH over tables and views, with unqualified built-in functions, and refuses CALL and schema-qualified table functions such as `TABLE(QSYS2.ACTIVE_JOB_INFO())`. To run INSERT, UPDATE, DELETE, DDL or such functions, pass `--no-basic-query-only`; the connection then gets `access=all` unless `DB2i_JDBC_OPTIONS` sets `access`. `--read-only` and `--no-read-only` were removed in 0.8.0 and fail with a usage error (see the [migration guide](/migration/basic-query-only)).
 </Note>
 
 ---
@@ -63,7 +66,7 @@ ibmi sql "SELECT * FROM SAMPLE.EMPLOYEE FETCH FIRST 5 ROWS ONLY" --system dev,pr
 
 # JSON output includes per-system metadata
 ibmi sql "SELECT JOB_NAME, JOB_STATUS FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) FETCH FIRST 10 ROWS ONLY" \
-  --system dev,prod --format json
+  --system dev,prod --format json --no-basic-query-only   # a table function needs a connection without basic-query-only
 
 # NDJSON streaming for pipeline consumption
 ibmi sql "SELECT * FROM QSYS2.SYSTEM_STATUS_INFO" --system dev,prod --stream --format json
@@ -154,7 +157,7 @@ Returns column name, data type, length, nullable, default value, description, an
 
 ### `ibmi related <library> <object>`
 
-Discover objects that depend on a database file (views, indexes, triggers, foreign keys, logical files).
+Discover objects that depend on a database file (views, indexes, triggers, foreign keys, logical files). Uses `SYSTOOLS.RELATED_OBJECTS`, so it needs a connection without basic-query-only (see [Basic-query-only mode](#basic-query-only-mode)).
 
 ```bash
 ibmi related SAMPLE EMPLOYEE
@@ -167,7 +170,7 @@ ibmi related SAMPLE EMPLOYEE --type INDEX
 
 ### `ibmi describe <objects>`
 
-Generate DDL (CREATE statements) for one or more SQL objects using `QSYS2.GENERATE_SQL`.
+Generate DDL (CREATE statements) for one or more SQL objects using `QSYS2.GENERATE_SQL`. Needs a connection without basic-query-only (see [Basic-query-only mode](#basic-query-only-mode)).
 
 ```bash
 # Single object
@@ -204,9 +207,21 @@ Validate SQL syntax and verify referenced objects exist without executing the qu
 ibmi validate "SELECT * FROM SAMPLE.EMPLOYEE WHERE SALARY > 50000"
 ```
 
-Uses `QSYS2.PARSE_STATEMENT` and cross-references tables, columns, and routines against the system catalog.
+Uses `QSYS2.PARSE_STATEMENT` and cross-references tables, columns, and routines against the system catalog. Needs a connection without basic-query-only (see [Basic-query-only mode](#basic-query-only-mode)).
 
 The command prints a report with one row per check. It exits with code `3` when a check is `FAIL`; the JSON envelope still has `"ok": true`, so test the exit code or the `STATUS` values.
+
+### Basic-query-only mode
+
+`ibmi validate`, `ibmi describe` and `ibmi related` run fixed statements (`QSYS2.PARSE_STATEMENT`, `CALL QSYS2.GENERATE_SQL`, `SYSTOOLS.RELATED_OBJECTS`) that a basic-query-only connection refuses. While basic-query-only is on, they run on a second connection without it, because `builtinFullAccessTools` defaults to `true`. With `builtinFullAccessTools: false` they are refused before connecting, with exit code `2`:
+
+```text
+ibmi describe needs a connection without basic-query-only; set builtinFullAccessTools: true for system '<name>', or run it with --no-basic-query-only.
+```
+
+`ibmi schemas`, `ibmi tables` and `ibmi columns` read catalog views and work under basic-query-only.
+
+A statement the connection refuses fails with exit code `4` and `Statement refused by mapepire-server basic-query-only mode. Only basic queries are allowed: SELECT or WITH over tables and views, with unqualified built-in functions.` See [Refused statements](/server-config/basic-query-only#refused-statements).
 
 ---
 
@@ -217,8 +232,8 @@ The command prints a report with one row per check. It exits with code `3` when 
 Execute a YAML-defined SQL tool. Requires `--tools` to specify the YAML file(s).
 
 ```bash
-ibmi tool system_status --tools ./tools/performance/performance.yaml
-ibmi tool active_job_info --limit 20 --tools ./tools/performance/performance.yaml
+ibmi tool system_status --no-basic-query-only --tools ./tools/performance/performance.yaml
+ibmi tool active_job_info --limit 20 --no-basic-query-only --tools ./tools/performance/performance.yaml
 ibmi tool memory_pools --dry-run --tools ./tools/performance/performance.yaml
 ```
 
@@ -235,6 +250,9 @@ parameters:
 | Option | Description |
 |--------|-------------|
 | `--dry-run` | Show the SQL and parameters without executing |
+| `--basic-query-only` / `--no-basic-query-only` | Connect with or without basic-query-only mode. Default: the system's `basicQueryOnly` (`true`) |
+
+`ibmi tool` runs on the system's connection; the tool's YAML source is not used, so its `basic-query-only` setting does not change the connection. When a tool is refused and its YAML source sets `basic-query-only: false`, the error adds `This tool's YAML source sets basic-query-only: false; run it with --no-basic-query-only.` For example, `system_status` calls `QSYS2.SYSTEM_STATUS` and needs `--no-basic-query-only`.
 
 `--watch` repeats the tool, and `--output` writes its result (or the `--dry-run` preview) to a file.
 
@@ -256,6 +274,8 @@ ibmi tools show system_status --tools ./tools/
 | Option | Description |
 |--------|-------------|
 | `--toolset <name>` | Filter tools by toolset |
+
+The list has a `BASIC_QUERY_ONLY` column: whether the tool's YAML source is basic-query-only (`basic-query-only`, default `true`).
 
 ### `ibmi toolsets`
 
@@ -290,8 +310,8 @@ ibmi system config-path                   # show config file locations
 
 | Subcommand | Description |
 |------------|-------------|
-| `list` | Show all configured systems |
-| `show <name>` | Display details for a specific system |
+| `list` | Show all configured systems, with a `BASIC_QUERY_ONLY` column |
+| `show <name>` | Display details for a specific system, including `basicQueryOnly` and `builtinFullAccessTools` |
 | `add <name>` | Add a new system connection |
 | `remove <name>` | Remove a system connection |
 | `default <name>` | Set the default system |
@@ -308,13 +328,16 @@ ibmi system config-path                   # show config file locations
 | `--user <user>`, `--password <value>` | IBM i user profile and password. Use `'${VAR}'` to read the password from the environment |
 | `--ca-file <path>` | PEM file for a self-signed or private Mapepire certificate |
 | `--no-verify-tls` | Accept any certificate. Test systems only |
-| `--read-only` | Allow only read-only SQL |
+| `--basic-query-only` / `--no-basic-query-only` | Store `basicQueryOnly`. Default: `--basic-query-only` |
+| `--builtin-full-access-tools` / `--no-builtin-full-access-tools` | Store `builtinFullAccessTools`: run `validate`, `describe` and `related` on a connection without basic-query-only while basic-query-only is on. Default: `--builtin-full-access-tools` |
 | `--no-keep-session` | Connect again for every command. See [Sessions](/cli/sessions) |
 | `--ssh-key <path>` | Connect over [SSH](/cli/configuration#ssh-connections) with this key |
 | `--ssh-host-key-sha256 <fingerprint>` | Expected SSH host key |
 | `--ssh-technique <tcp\|cli>` | JDBC technique over SSH. Defaults to `tcp` |
 | `--description <text>` | Label for the system |
 | `--default-schema <schema>` | Stored, but not applied to SQL yet |
+
+`--read-only` was removed in 0.8.0 and fails with `--read-only was removed in 0.8.0; use --basic-query-only (the default). See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only`.
 
 ### `ibmi config show`
 

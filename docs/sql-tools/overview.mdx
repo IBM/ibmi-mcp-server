@@ -62,7 +62,7 @@ Ask your assistant for a tool in plain words, for example: *"Build a tool that l
 - The skill writes new files to `tools-tmp/` unless you name another place.
 
 <Note>
-The validator checks the same schema the server uses, plus parameter bindings, tool and toolset references, write statements without `readOnly: false`, and that each source has a password or an [SSH key](/sql-tools/sources#ssh-fields). Run it yourself on any tools file: `node <skill folder>/scripts/validate-tools.mjs tools/`.
+The validator checks the same schema the server uses, plus parameter bindings, tool and toolset references, and that each source has a password or an [SSH key](/sql-tools/sources#ssh-fields). Run it yourself on any tools file: `node <skill folder>/scripts/validate-tools.mjs tools/`.
 </Note>
 
 ---
@@ -226,12 +226,18 @@ toolsets:
 
 ### Security Configuration
 
-Tools are read-only by default, so a file with a statement other than `SELECT` or `WITH` fails to load. A tool that changes data must opt out:
+Sources are [basic-query-only](/server-config/basic-query-only) by default: mapepire-server (2.6.0 or later) allows only SELECT or WITH over tables and views, with unqualified built-in functions. A tool that writes, runs CALL, or calls a schema-qualified IBM i service such as `TABLE(QSYS2.ACTIVE_JOB_INFO())` still loads, but on a basic-query-only source it is refused when called. Point such tools at a separate source that opts out:
 
 ```yaml
-security:
-  readOnly: false
+sources:
+  ibmi-admin:
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    basic-query-only: false
 ```
+
+The tool-level `security` block keeps `maxQueryLength` and `forbiddenKeywords` as extra checks; `security.readOnly` was removed in 0.8.0 (see the [migration guide](/migration/basic-query-only)). See [Security Configuration](/sql-tools/tools#security-configuration) for details.
 
 ---
 

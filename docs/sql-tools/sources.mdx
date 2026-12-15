@@ -25,11 +25,12 @@ Sources define database connections that your SQL tools use to execute queries a
 | `server-cert-file` | string | No | - | PEM trust anchor for this source (hostname still checked). Without this or `ca-file`, Node's trust store is used (`DB2i_*_FILE` env PEMs apply only to the singleton / HTTP-auth pools). Not with `ca-file` or `ignore-unauthorized: true` |
 | `ca-file` | string | No | - | PEM CA bundle for this source (hostname checked). Without this or `server-cert-file`, Node's trust store is used (`DB2i_*_FILE` env PEMs apply only to the singleton / HTTP-auth pools). Not with `server-cert-file` or `ignore-unauthorized: true` |
 | `jdbc-options` | object | No | `{}` | JDBC connection options passed to the mapepire driver (libraries, naming, date format, etc.) |
+| `basic-query-only` | boolean | No | `IBMI_BASIC_QUERY_ONLY` (`true`) | Whether the source's connections are [basic-query-only](#basic-query-only). Set `false` for tools that write or call schema-qualified IBM i services |
 
 ---
 
 <Note>
-**With the built-in IBM i sign-on** (`MCP_AUTH_MODE=oauth` without `OAUTH_ISSUER_URL`) every tool runs on the connection of the user who calls it. A source's `user` and `password` are ignored (variables they reference need not be set), its `host` must be `DB2i_HOST`, its `port`, `ignore-unauthorized`, `server-cert-file`, `ca-file`, `ssh-key` and `ssh-host-key-sha256` are not used, and a source that sets `jdbc-options` stops startup. `${VAR}` is replaced only for `DB2i_HOST` and `DB2i_PORT`: any other variable in a tool file, outside a source's `user` and `password`, stops startup. See [YAML Tools](/server-config/oauth-reference#yaml-tools).
+**With the built-in IBM i sign-on** (`MCP_AUTH_MODE=oauth` without `OAUTH_ISSUER_URL`) every tool runs on the connection of the user who calls it. A source's `user` and `password` are ignored (variables they reference need not be set), its `host` must be `DB2i_HOST`, its `port`, `ignore-unauthorized`, `server-cert-file`, `ca-file`, `ssh-key` and `ssh-host-key-sha256` are not used, and a source that sets `jdbc-options` stops startup. `basic-query-only` is allowed: a source whose setting differs from `IBMI_BASIC_QUERY_ONLY` runs on the user's second IBM i connection (see [Built-in IBM i sign-on](/server-config/basic-query-only#built-in-ibm-i-sign-on)). `${VAR}` is replaced only for `DB2i_HOST` and `DB2i_PORT`: any other variable in a tool file, outside a source's `user` and `password`, stops startup. See [YAML Tools](/server-config/oauth-reference#yaml-tools).
 </Note>
 
 ## Basic Source Configuration
@@ -145,6 +146,7 @@ These fields have sensible defaults and can be omitted for most configurations. 
 | `server-cert-file` | string | - | PEM trust anchor for this source (hostname still checked) |
 | `ca-file` | string | - | PEM CA bundle for this source (hostname checked) |
 | `jdbc-options` | object | `{}` | JDBC connection options forwarded to the mapepire driver |
+| `basic-query-only` | boolean | `IBMI_BASIC_QUERY_ONLY` (`true`) | Whether mapepire-server allows only basic queries on this source's connections. See [Basic-Query-Only](#basic-query-only) |
 | `ssh-key` | string | - | Path to an SSH private key (absolute, or starting with `~/`) |
 | `ssh-host-key-sha256` | string | - | Expected SSH host key fingerprint (`SHA256:<base64>` or 64 hex chars) |
 
@@ -385,6 +387,57 @@ If you need to verify other JDBC options took effect, query the JDBC driver's ru
 
 ---
 
+## Basic-Query-Only
+
+**Each source is either [basic-query-only](/server-config/basic-query-only) or not.** A basic-query-only source sends the JDBC property `access=read only`, and mapepire-server (2.6.0 or later) then allows only SELECT or WITH over tables and views, with unqualified built-in functions. It refuses writes, CALL, and schema-qualified functions including table functions such as `TABLE(QSYS2.OBJECT_STATISTICS(...))`. Catalog views such as `QSYS2.SYSTABLES` or `QSYS2.USER_INFO` are fine.
+
+A source follows the server-wide `IBMI_BASIC_QUERY_ONLY` (default `true`) unless it sets `basic-query-only` itself. Each source with its own setting gets its own pool. A tool that must write or call a schema-qualified IBM i service points at a source with `basic-query-only: false`; leave everything else on a basic-query-only source.
+
+```yaml
+sources:
+  ibmi-system:            # basic queries: tables and catalog views
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+
+  ibmi-services:          # read tools that call schema-qualified IBM i services
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    basic-query-only: false   # QSYS2.OBJECT_STATISTICS is a table function
+
+  ibmi-admin:             # tools that change data or run CL commands
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    basic-query-only: false   # REFRESH TABLE, QSYS2.QCMDEXC
+```
+
+The shipped tool files use this pattern: tools that call IBM i services sit on `ibmi-services`, the two tools that write on `ibmi-admin`, each with a comment saying why.
+
+**Interaction with `jdbc-options.access`.** A source's `access` comes from its own `jdbc-options` only. The `access` in `DB2i_JDBC_OPTIONS` applies to the built-in pools, not to YAML sources; its other options still apply to every source. Key and value are compared trimmed and case-insensitively, and an empty value counts as unset.
+
+| Source is basic-query-only | `access` set to | Result |
+|---|---|---|
+| yes | nothing | `access=read only` is added |
+| yes | `read only` | accepted |
+| yes | anything else | the file fails to load |
+| no | nothing | nothing added |
+| no | `read only` | accepted, with a warning: the source stays basic-query-only |
+| no | anything else | passed through |
+
+A conflict fails the load with, for example:
+
+```text
+Conflicting JDBC option access=all for source 'ibmi-system' (YAML jdbc-options): basic-query-only mode sends access=read only. Remove access from those JDBC options, or turn basic-query-only off for this pool (basic-query-only: false on the YAML source, or IBMI_BASIC_QUERY_ONLY=false server-wide). See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only
+```
+
+So `DB2i_JDBC_OPTIONS=access=all`, which lets `execute_sql` write, does not make your YAML sources writable.
+
+**Port.** A mapepire-server started in basic-query-only mode (`--bqo`) listens on port `8077` by default, not `8076`; set the source's `port` to match. If the IBM i accepts only basic-query-only connections, a source with `basic-query-only: false` is refused when it connects. See [Requirements](/server-config/basic-query-only#requirements).
+
+---
+
 ## Environment Variables
 
 Use environment variables to externalize sensitive configuration and support multiple environments:
@@ -423,7 +476,7 @@ DB2i_PASS=SecurePassword123
 Define multiple sources for different environments, systems, or use cases:
 
 <Note>
-**The same source in several files.** When the server loads a directory or glob, each file may define the sources it uses. Definitions of one source name that are identical merge. Definitions that differ are an error naming both files: `Source '<name>' is defined differently in <fileA> and <fileB>.` Make them identical, or set `YAML_ALLOW_DUPLICATE_SOURCES=true` to use the definition from the last file in sorted path order.
+**The same source in several files.** When the server loads a directory or glob, each file may define the sources it uses. Definitions of one source name that are identical are accepted and merge, which is how the shipped files can each declare `ibmi-services` or `ibmi-admin`. Definitions that differ are an error naming both files: `Source '<name>' is defined differently in <fileA> and <fileB>.` Make them identical, or set `YAML_ALLOW_DUPLICATE_SOURCES=true` to use the definition from the last file in sorted path order.
 </Note>
 
 ### Multi-Environment Setup
@@ -678,6 +731,16 @@ sources:
     2. **Private CA:** Set `ca-file` on the source to the PEM certificate of the CA
     3. **Test systems only:** Set `ignore-unauthorized: true`
     4. Verify certificate has not expired
+  </Accordion>
+
+  <Accordion title="Basic-Query-Only Errors" icon="ban">
+    **Symptom:** a tool call fails with `Statement refused by mapepire-server basic-query-only mode. ...` (JSON-RPC error `-32005`)
+
+    The tool's source is basic-query-only and the statement is not a basic query. Point the tool at a source with `basic-query-only: false`. See [Refused statements](/server-config/basic-query-only#refused-statements).
+
+    **Symptom:** `mapepire-server 2.5.1 < required 2.6.0 for basic-query-only (source 'ibmi-system'). ...`
+
+    Basic-query-only needs mapepire-server 2.6.0 or later. Upgrade it on the IBM i (`yum upgrade mapepire-server`, then restart the Mapepire service), or set `basic-query-only: false` on the source. See [Requirements](/server-config/basic-query-only#requirements).
   </Accordion>
 </AccordionGroup>
 

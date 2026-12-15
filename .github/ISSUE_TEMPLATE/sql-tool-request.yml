@@ -129,6 +129,8 @@ body:
         tools:
           analyze-table-size:
             enabled: true
+            # A basic-query-only source (the default). A tool that writes or calls
+            # table functions / CALL needs a source with basic-query-only: false.
             source: default
             description: "Analyze and report tables by size with optional schema filtering"
             statement: |
@@ -152,8 +154,6 @@ body:
                 min: 1
             domain: sysadmin
             category: capacity-planning
-            security:
-              readOnly: true
             annotations:
               readOnlyHint: true
         ```
@@ -201,6 +201,7 @@ body:
       description: What security aspects should be considered for this tool?
       options:
         - label: This tool only performs read operations (SELECT)
+        - label: This tool calls schema-qualified IBM i services (table functions, CALL), so it needs a source with basic-query-only false
         - label: This tool modifies data (INSERT/UPDATE/DELETE)
         - label: This tool performs DDL operations (CREATE/ALTER/DROP)
         - label: This tool requires elevated privileges

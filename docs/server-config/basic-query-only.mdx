@@ -1,0 +1,456 @@
+---
+title: "Basic-query-only mode"
+description: "The IBM i Mapepire server runs only basic queries on a basic-query-only connection. How the MCP server and the ibmi CLI use it."
+---
+
+Basic-query-only mode limits a connection to basic queries: `SELECT` or `WITH ... SELECT` over tables and views. The Mapepire server on the IBM i enforces it on the connection, so a tool, an agent or a prompt cannot get around it from this side.
+
+It is **on by default** for every connection the MCP server and the `ibmi` CLI open. It needs mapepire-server 2.6.0 or later.
+
+Upgrading from 0.7.x, where this server had its own read-only mode? See [Migrating to 0.8.0](/migration/basic-query-only).
+
+## What basic-query-only mode allows
+
+A connection that sends the JDBC property `access=read only` is basic-query-only. mapepire-server checks every statement on it with `QSYS2.PARSE_STATEMENT` and runs it only when:
+
+- its statement type is `QUERY` (a `SELECT` or `WITH ... SELECT`), and
+- every object it references is a schema, table, view, column or variable, or an **unqualified** built-in function on mapepire-server's allow-list (for example `UPPER`, `COALESCE`, `JSON_TABLE`).
+
+Catalog **views** such as `QSYS2.SYSTABLES`, `QSYS2.SYSCOLUMNS2`, `QSYS2.USER_INFO` and `QSYS2.HTTP_SERVER_INFO` are basic queries.
+
+This server does not judge statement types itself. It sends the statement, and the connection decides.
+
+## Refused statements
+
+On a basic-query-only connection, mapepire-server refuses:
+
+- `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REFRESH TABLE` and DDL;
+- `CALL`;
+- schema-qualified functions, **including table functions**: `TABLE(QSYS2.OBJECT_STATISTICS(...))`, `TABLE(QSYS2.ACTIVE_JOB_INFO())`, `SYSTOOLS.RELATED_OBJECTS`, `QSYS2.QCMDEXC`;
+- functions that send data off the system: `HTTP_*`, `MQSEND`, `MQRECEIVE*`;
+- CL commands and Visual Explain.
+
+A catalog view is fine; the table-function form of the same service is not.
+
+A refused statement fails the tool call with JSON-RPC error `-32005` (Forbidden):
+
+```json
+{
+  "code": -32005,
+  "message": "Statement refused by mapepire-server basic-query-only mode. Only basic queries are allowed: SELECT or WITH over tables and views, with unqualified built-in functions.",
+  "data": {
+    "category": "security",
+    "violation": "BASIC_QUERY_ONLY",
+    "basicQueryOnly": true,
+    "sqlState": "42505",
+    "source": "ibmi-system"
+  }
+}
+```
+
+`source` is the YAML source, `builtin` or `builtin-full-access`. The submitted SQL is never echoed. Match on code `-32005` and `basicQueryOnly`, not on the message text. A refusal does not close the pool. The `ibmi` CLI exits with code `4` (`SECURITY_VIOLATION`).
+
+## How it works
+
+Each connection pool is basic-query-only or not. This decides what JDBC `access` property its connections send.
+
+| Pool | Used by | Basic-query-only when | Without basic-query-only |
+|------|---------|-----------------------|--------------------------|
+| YAML source pool | YAML tools on that source | `basic-query-only` on the source, else `IBMI_BASIC_QUERY_ONLY` (default on) | Nothing added: `access` is whatever the JDBC options say |
+| Built-in pool (`DB2i_*`) | `execute_sql`, `list_schemas`, `list_tables_in_schema`, `get_table_columns` (and all built-in tools when the pool is not basic-query-only) | `IBMI_BASIC_QUERY_ONLY` (default on) | `access=read call`, unless `DB2i_JDBC_OPTIONS` sets `access` |
+| Full-access built-in pool | `describe_sql_object`, `get_related_objects`, `validate_query`, with `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true` | Never | `access=read call`. Opened on the first statement of one of those tools |
+| Sign-on primary connection | Everything a signed-on user runs, by default | `IBMI_BASIC_QUERY_ONLY` (default on) | `access=read call`, unless `DB2i_JDBC_OPTIONS` sets `access` |
+| Sign-on alternate connection | YAML sources whose `basic-query-only` differs from `IBMI_BASIC_QUERY_ONLY`; the three tools above with `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true` | The opposite of the primary connection | No `access` property: the user's full IBM i authority |
+| `ibmi` CLI connection | Every `ibmi` command | `basicQueryOnly` of the system (default `true`), or the command's flag | `access=all`, unless `DB2i_JDBC_OPTIONS` sets `access` |
+
+`access=read call` lets the driver run `SELECT` and `CALL`, and refuses `INSERT`, `UPDATE`, `DELETE` and DDL sent directly. It does not limit what a called procedure does: `QSYS2.QCMDEXC` and procedures that write still run.
+
+### The JDBC `access` property
+
+You can set `access` yourself in `DB2i_JDBC_OPTIONS` or in a YAML source's `jdbc-options`. Key and value are compared trimmed and case-insensitive; an empty value counts as unset.
+
+| Pool is basic-query-only | `access` set to | Result |
+|--------------------------|-----------------|--------|
+| yes | nothing | `access=read only` is added |
+| yes | `read only` | Accepted |
+| yes | anything else | Refused: the server does not start (built-in pool) or the file fails to load (YAML source) |
+| no (YAML source) | nothing | Nothing added |
+| no (built-in pool) | nothing | `access=read call` is added |
+| no | `read only` | Accepted, with a warning: the pool stays basic-query-only |
+| no | anything else | Passed through |
+
+`DB2i_JDBC_OPTIONS` is merged into every YAML source, except its `access`: that applies only to the built-in pools and to signed-on users' connections. A YAML source's `access` comes from its own `basic-query-only` and `jdbc-options`.
+
+## Requirements
+
+Basic-query-only mode needs **mapepire-server 2.6.0 or later** on the IBM i. An older server accepts `access=read only` but applies only the driver's read-only setting, without the statement checks. So a basic-query-only connection to an older server **fails closed**: after a basic-query-only pool or sign-on connection opens, this server asks the Mapepire server for its version, once per `host:port`, and does not use the connection if the version is older or cannot be read.
+
+Only a successful check is remembered, so an upgraded server is picked up without restarting. With basic-query-only off, there is no check.
+
+On success, the log shows:
+
+```text
+mapepire-server at <host>:<port> is <version> (basic-query-only supported)
+```
+
+When the server is too old:
+
+```text
+mapepire-server 2.5.1 < required 2.6.0 for basic-query-only (source 'ibmi-system'). Upgrade mapepire-server on the IBM i, or turn basic-query-only off for this pool (basic-query-only: false on the YAML source, or IBMI_BASIC_QUERY_ONLY=false). See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only
+```
+
+When the version cannot be read:
+
+```text
+Could not read the mapepire-server version for source 'ibmi-system' (<ErrorName>); basic-query-only needs 2.6.0 or later, so the connection was not used. See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only
+```
+
+For the built-in pools and sign-on, `source 'ibmi-system'` reads `the built-in pool`, `the full-access built-in pool` or `the built-in sign-on connections`.
+
+<Note>
+mapepire-server 2.6.0 also refuses connections from IBM-supplied user profiles. If you connect as one, switch to a profile of your own when you upgrade.
+</Note>
+
+To check and upgrade the version, see [Checking the mapepire-server version](#checking-the-mapepire-server-version).
+
+## Turning it on and off in the MCP server
+
+### Server-wide
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `IBMI_BASIC_QUERY_ONLY` | on | Basic-query-only for the built-in pool, sign-on primary connections, and every YAML source that does not set its own value. Only `false` or `0` (any case, spaces trimmed) turn it off. Any other value, including a typo, keeps it on. |
+| `IBMI_BUILTIN_FULL_ACCESS_TOOLS` | off | Runs `describe_sql_object`, `get_related_objects` and `validate_query` on a separate connection without basic-query-only. Only `true` or `1` turn it on. See [Built-in tools](#built-in-tools). |
+
+To let `execute_sql` write, set both:
+
+```bash .env
+IBMI_BASIC_QUERY_ONLY=false
+DB2i_JDBC_OPTIONS=access=all
+```
+
+With `IBMI_BASIC_QUERY_ONLY=false` alone, the built-in pool gets `access=read call`, and the driver refuses `INSERT`, `UPDATE`, `DELETE` and DDL.
+
+### Per YAML source
+
+Set `basic-query-only` on a source to override the server-wide value for the tools on it. A tool that must write, or call a schema-qualified IBM i service, points at a source with `basic-query-only: false`. Each source gets its own pool.
+
+```yaml tools/inventory.yaml
+sources:
+  ibmi-system:
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    port: 8076
+    # follows IBMI_BASIC_QUERY_ONLY (default true)
+
+  # purge_old_orders deletes rows, which basic-query-only refuses.
+  ibmi-admin:
+    host: ${DB2i_HOST}
+    user: ${ADMIN_USER}
+    password: ${ADMIN_PASS}
+    port: 8076
+    basic-query-only: false
+
+tools:
+  list_low_stock:
+    source: ibmi-system
+    description: "Items whose quantity is below a threshold"
+    statement: |
+      SELECT ITEM, QTY FROM APPLIB.INVENTORY
+      WHERE QTY < :threshold
+      FETCH FIRST 100 ROWS ONLY
+    parameters:
+      - name: threshold
+        type: integer
+        required: true
+
+  purge_old_orders:
+    source: ibmi-admin
+    description: "Delete orders older than a date"
+    statement: |
+      DELETE FROM APPLIB.ORDERS WHERE ORDER_DATE < :before
+    parameters:
+      - name: before
+        type: string
+        required: true
+```
+
+Give a `basic-query-only: false` source a user profile with only the authority its tools need.
+
+On a source without basic-query-only:
+
+- nothing limits the statement except the user profile's authority and the JDBC options;
+- nothing is added to the JDBC options; set `access` in `jdbc-options` if you want the driver to limit it;
+- a `jdbc-options` value of `access: read only` keeps the pool basic-query-only, with a warning.
+
+A tool whose statement writes loads on a basic-query-only source, and is refused when called. Loading logs a warning for a statement that is clearly not a query:
+
+```text
+Tool 'purge_rows' runs a DELETE statement on source 'ibmi-system', which is basic-query-only, so mapepire-server will refuse it. Point the tool at a source with basic-query-only: false if it needs one.
+```
+
+### Tool hints
+
+`annotations.readOnlyHint` defaults to whether the tool's source is basic-query-only. `destructiveHint` and `openWorldHint` default to the opposite. A hint you set in YAML wins. One startup warning lists the tools that claim `readOnlyHint: true` on a `basic-query-only: false` source, because nothing enforces that claim:
+
+```text
+Tools on basic-query-only: false sources claim readOnlyHint: true, which the connection does not enforce: <tool>, ...
+```
+
+The description and `readOnlyHint` of `execute_sql` say whether the built-in pool is basic-query-only.
+
+## Built-in tools
+
+`list_schemas`, `list_tables_in_schema`, `get_table_columns` and `execute_sql` work under basic-query-only mode. `execute_sql` sends the statement as it is; `maxQueryLength` (10000) still applies.
+
+Three built-in tools run statements basic-query-only refuses:
+
+| Tool | Statement |
+|------|-----------|
+| `describe_sql_object` | `CALL QSYS2.GENERATE_SQL` |
+| `get_related_objects` | `SYSTOOLS.RELATED_OBJECTS` |
+| `validate_query` | `QSYS2.PARSE_STATEMENT` |
+
+While the built-in pool is basic-query-only, they are **not registered**, and the server logs:
+
+```text
+Not registering describe_sql_object, get_related_objects, validate_query: the built-in pool is basic-query-only, and mapepire-server would refuse their statements. Set IBMI_BUILTIN_FULL_ACCESS_TOOLS=true to run them on a separate connection without basic-query-only, or IBMI_BASIC_QUERY_ONLY=false.
+```
+
+While a built-in tool is not registered, a YAML tool may use its name.
+
+To get them back, you have two choices:
+
+- **`IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`** (recommended). The three tools are registered unchanged and run on the **full-access built-in pool**, which is never basic-query-only (`access=read call`) and opens on their first statement. `execute_sql` and the catalog tools stay on the basic-query-only pool. The server logs:
+
+  ```text
+  describe_sql_object, get_related_objects, validate_query run on the full-access built-in pool (access=read call), because IBMI_BUILTIN_FULL_ACCESS_TOOLS=true.
+  ```
+
+- **`IBMI_BASIC_QUERY_ONLY=false`**. All built-in tools run on the one built-in pool, without basic-query-only, including `execute_sql`.
+
+These three statements are safe without the mode: each tool's statement is fixed in the server, and every value a user or agent passes is a bound parameter. A caller cannot change what the statement does.
+
+`IBMI_BUILTIN_FULL_ACCESS_TOOLS=true` with `access=read only` in `DB2i_JDBC_OPTIONS` stops the server:
+
+```text
+IBMI_BUILTIN_FULL_ACCESS_TOOLS=true runs validate_query, describe_sql_object and get_related_objects on a connection without basic-query-only, but DB2i_JDBC_OPTIONS sets access=read only. Remove access from DB2i_JDBC_OPTIONS, or turn IBMI_BUILTIN_FULL_ACCESS_TOOLS off.
+```
+
+## Built-in IBM i sign-on
+
+With [built-in IBM i sign-on](/server-config/oauth-ibmi-signon) (`MCP_AUTH_MODE=oauth` without `OAUTH_ISSUER_URL`), each signed-on user has their own connections instead of pools.
+
+### Primary connection
+
+Opened at sign-on. It follows `IBMI_BASIC_QUERY_ONLY`: basic-query-only by default, otherwise `access=read call`. Job name `ibmi-mcp/<grantId>`.
+
+### Alternate connection
+
+A second connection with the opposite setting. It serves:
+
+- YAML sources whose `basic-query-only` differs from `IBMI_BASIC_QUERY_ONLY`;
+- `describe_sql_object`, `get_related_objects` and `validate_query`, with `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`.
+
+With the default settings, the alternate connection has **no** `access` property: it runs with the signed-on user's full IBM i authority. Job name `ibmi-mcp/<grantId>/alt`, visible in `WRKACTJOB`.
+
+At startup, the server lists the sources that run on it:
+
+```text
+Sources that run on the signed-on user's second IBM i connection (basic-query-only differs): <names>
+```
+
+`basic-query-only` on a YAML source is allowed in sign-on mode. `jdbc-options` on a YAML source and a different host are still refused.
+
+### How the alternate connection opens
+
+It opens on demand, inside a token refresh. Only a refresh can unseal the user's password, and the server answers a request with a `401` before it reads the MCP request.
+
+<Steps>
+  <Step title="The first call fails">
+    The first tool call that needs the alternate connection fails with JSON-RPC `-32000` (ServiceUnavailable):
+
+    ```text
+    This tool runs on a second IBM i connection of your sign-on, which opens at your client's next token refresh. Retry the call.
+    ```
+  </Step>
+  <Step title="The retry asks for a refresh">
+    The retry gets the usual `connection_closed` `401` ("connection closed, refresh"), and the client refreshes its token.
+  </Step>
+  <Step title="The refresh opens it">
+    The refresh opens the alternate connection, after reopening the primary one if that was closed too. Both sign-ons use one unsealed copy of the password, zero-filled after both.
+  </Step>
+  <Step title="The call runs">
+    The client sends the call again. It runs on the alternate connection.
+  </Step>
+</Steps>
+
+Users who never call such a tool never get a second connection.
+
+### Lifecycle and limits
+
+- It has its own idle close (`OAUTH_IDLE_CLOSE_MINUTES`), so a full-access connection does not stay open just because the primary one is in use.
+- It closes with the grant: revoke, expiry, or a password change.
+- It counts toward `OAUTH_MAX_CONNECTIONS`.
+
+### When it cannot be opened
+
+The grant and its primary connection stay. During a cool-down, calls that need the alternate connection get the reason, and no `connection_closed` is sent, so the client does not loop on refreshes.
+
+At the connection limit:
+
+```text
+The server is at OAUTH_MAX_CONNECTIONS; the second IBM i connection this tool needs could not be opened. Try again later.
+```
+
+Refused by Mapepire (the IBM i accepts only basic-query-only connections for the user, or mapepire-server is older than 2.6.0). This does not count as a failed sign-on:
+
+```text
+The second IBM i connection this tool needs could not be opened: the Mapepire server refused it (the IBM i may accept only basic-query-only connections for this user, or the Mapepire server is older than 2.6.0). Try again later.
+```
+
+Any other reason:
+
+```text
+The second IBM i connection this tool needs could not be opened. Try again later.
+```
+
+A rejected password ends the grant, as it does when the primary connection reconnects.
+
+A sign-on to mapepire-server older than 2.6.0, with basic-query-only on, is refused like any other Mapepire refusal: the sign-in page says the profile is not permitted, and the server logs the version error.
+
+### Audit events
+
+| Event | When |
+|-------|------|
+| `alternate_opened` | The alternate connection opened. |
+| `alternate_closed` | It closed. `reason` is `idle` or `grant_ended`. |
+| `alternate_failed` | It could not be opened. `reason` says why. |
+
+## External OAuth and `ibmi` token mode
+
+With an [external identity provider](/server-config/oauth-provider) (`OAUTH_ISSUER_URL` set), SQL runs as the `DB2i_USER` service account, on the pools described in [How it works](#how-it-works), with the same settings.
+
+The pools of the deprecated [`ibmi` token mode](/server-config/ibmi-auth) follow the built-in pool's rules.
+
+## The ibmi CLI
+
+The `ibmi` CLI connects basic-query-only by default, for every command.
+
+### Configuration
+
+Per system in `~/.ibmi/config.yaml`:
+
+| Key | Default | Effect |
+|-----|---------|--------|
+| `basicQueryOnly` | `true` | Every command on this system connects basic-query-only. |
+| `builtinFullAccessTools` | `true` | `ibmi validate`, `ibmi describe` and `ibmi related` run on a second, full-access connection while basic-query-only is on. |
+
+```yaml ~/.ibmi/config.yaml
+systems:
+  dev:
+    host: ibmi.example.com
+    user: ANA
+    basicQueryOnly: true
+    builtinFullAccessTools: true
+```
+
+`ibmi system add` takes `--basic-query-only` / `--no-basic-query-only` and `--builtin-full-access-tools` / `--no-builtin-full-access-tools`. `ibmi system list` shows a `BASIC_QUERY_ONLY` column. `ibmi system show` shows `basicQueryOnly` and `builtinFullAccessTools`.
+
+The implicit system built from `DB2i_*` variables takes `IBMI_BASIC_QUERY_ONLY` and `IBMI_BUILTIN_FULL_ACCESS_TOOLS` from the environment.
+
+### Flags
+
+`--basic-query-only` and `--no-basic-query-only` on `ibmi sql`, `ibmi tool`, `ibmi validate`, `ibmi describe` and `ibmi related` override the system's `basicQueryOnly` for one command, in both directions.
+
+`--no-basic-query-only` means you intend to write: the connection gets `access=all` unless `DB2i_JDBC_OPTIONS` sets `access`.
+
+```bash
+ibmi sql --no-basic-query-only "UPDATE APPLIB.ORDERS SET STATUS = 'X' WHERE ID = 42"
+```
+
+A session started for a basic-query-only command is never reused for a command without it, and the other way round.
+
+### validate, describe and related
+
+`ibmi validate`, `ibmi describe` and `ibmi related` run statements basic-query-only refuses. With `builtinFullAccessTools: true` (the default), they run on a second, full-access connection (`access=read call`). With `builtinFullAccessTools: false`, they are refused before connecting:
+
+```text
+ibmi describe needs a connection without basic-query-only; set builtinFullAccessTools: true for system '<name>', or run it with --no-basic-query-only.
+```
+
+### ibmi tool
+
+`ibmi tool` runs a YAML tool on the system's connection; the YAML sources are not used. `ibmi tools list` shows a `BASIC_QUERY_ONLY` column: whether the tool's YAML source is basic-query-only. When a tool is refused and its YAML source sets `basic-query-only: false`, the error adds:
+
+```text
+This tool's YAML source sets basic-query-only: false; run it with --no-basic-query-only.
+```
+
+A basic-query-only refusal, and a forbidden keyword, exit with code `4` (`SECURITY_VIOLATION`).
+
+## Enforcing it on the IBM i side
+
+You can also make mapepire-server refuse connections that do not ask for basic-query-only mode. Then even a client that turns the mode off cannot run anything but basic queries.
+
+- **Server-wide:** start mapepire-server with `--bqo`, or with `-Dmapepire.basiconly=true`.
+- **Per user or client address:** add `allowbasiconly` rules to mapepire-server's IP rules file, or to the `QAIE.IPRULES` governance table.
+
+<Warning>
+A mapepire-server started in basic-query-only mode listens on port **8077** by default, not 8076, unless `PORT` is set. Set `DB2i_PORT`, or the YAML source `port`, to match.
+</Warning>
+
+With either, a connection this server opens with basic-query-only off is refused when it connects:
+
+```text
+The Mapepire server on <host>:<port> only accepts basic-query-only connections (source '<name>'). Set basic-query-only: true on source '<name>', or remove basic-query-only: false so it follows IBMI_BASIC_QUERY_ONLY (default true).
+```
+
+For the built-in pool, the last sentence reads `Set IBMI_BASIC_QUERY_ONLY=true.` For the full-access built-in pool, it reads `Turn IBMI_BUILTIN_FULL_ACCESS_TOOLS off: the tools it runs need a connection without basic-query-only.`
+
+Keep basic-query-only on for every pool that connects to such a server: see the [known issue](#troubleshooting) below.
+
+## Checking the mapepire-server version
+
+On the IBM i, in a PASE shell (for an RPM install):
+
+```bash
+yum list installed mapepire-server
+```
+
+To upgrade:
+
+```bash
+yum upgrade mapepire-server
+```
+
+Then restart the Mapepire service. See [Setup Mapepire](/setup-mapepire).
+
+Sources and systems that connect over SSH upload the mapepire-server bundled with this package (2.6.0 in 0.8.0), so an older JAR in `~/.mapepire` is replaced automatically.
+
+## Extra checks that remain
+
+Basic-query-only mode is the enforcement. Two checks of this server stay, on top of it:
+
+- `security.maxQueryLength` on a YAML tool, and the 10000-character limit of `execute_sql`.
+- `security.forbiddenKeywords` on a YAML tool.
+
+A statement these checks refuse never reaches the IBM i.
+
+## Troubleshooting
+
+| You see | What to do |
+|---------|------------|
+| `Statement refused by mapepire-server basic-query-only mode. ...` | The statement is not a basic query. Use a catalog view instead of a table function, move the tool to a source with `basic-query-only: false`, or run the CLI command with `--no-basic-query-only`. See [Refused statements](#refused-statements). |
+| `mapepire-server <version> < required 2.6.0 for basic-query-only ...` | [Upgrade mapepire-server](#checking-the-mapepire-server-version), or turn basic-query-only off for that pool. |
+| `Could not read the mapepire-server version ...` | Check that the Mapepire server is reachable and running, then retry. The check is repeated on the next connection. |
+| `The Mapepire server on <host>:<port> only accepts basic-query-only connections ...` | The IBM i enforces the mode. Turn basic-query-only back on for that pool, as the message says. |
+| `Conflicting JDBC option access=... ` | Remove `access` from `DB2i_JDBC_OPTIONS` or the source's `jdbc-options`, or turn basic-query-only off for that pool. |
+| `Not registering describe_sql_object, get_related_objects, validate_query: ...` | Set `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`. See [Built-in tools](#built-in-tools). |
+| `This tool runs on a second IBM i connection of your sign-on, ...` | Retry the call. The client refreshes its token, and the alternate connection opens. See [Built-in IBM i sign-on](#built-in-ibm-i-sign-on). |
+| `The second IBM i connection this tool needs could not be opened ...` | Wait and retry. If the IBM i accepts only basic-query-only connections for the user, the tool cannot run for them. |
+| `ibmi <command> needs a connection without basic-query-only; ...` | Set `builtinFullAccessTools: true` for the system, or run the command with `--no-basic-query-only`. |
+| A connection that worked in 0.7.x is now refused at sign-on | mapepire-server 2.6.0 refuses IBM-supplied user profiles. Connect as your own profile. |
+
+**Known issue:** [mapepire-server issue #241](https://github.com/Mapepire-IBMi/mapepire-server/issues/241) (open). When the IBM i only accepts basic-query-only connections and a client connects without asking for the mode, the refused connection leaks a JDBC connection on the IBM i. It only happens with basic-query-only off on this side.

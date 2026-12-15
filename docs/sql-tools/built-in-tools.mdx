@@ -27,11 +27,28 @@ npx -y @ibm/ibmi-mcp-server@latest --builtin-tools --execute-sql --transport htt
 
 - `--builtin-tools` enables the 5 schema discovery tools (`list_schemas`, `list_tables_in_schema`, `get_table_columns`, `get_related_objects`, `validate_query`)
 - `--execute-sql` enables `execute_sql` for running queries
-- `describe_sql_object` is always available regardless of flags
+- `describe_sql_object` needs no flag, but like `get_related_objects` and `validate_query` it needs a connection without basic-query-only (see [Basic-query-only mode](#basic-query-only-mode))
 
 <Tip>
 Use `--builtin-tools` without `--execute-sql` to let agents explore the schema but route query execution through curated [YAML tools](/sql-tools/overview) with parameterized queries and security controls.
 </Tip>
+
+---
+
+## Basic-query-only mode
+
+The built-in tools run on the built-in pool (the `DB2i_*` connection). It is [basic-query-only](/server-config/basic-query-only) by default (`IBMI_BASIC_QUERY_ONLY`, default `true`): mapepire-server, version 2.6.0 or later, allows only SELECT or WITH over tables and views, with unqualified built-in functions.
+
+- `list_schemas`, `list_tables_in_schema`, `get_table_columns` and `execute_sql` work under basic-query-only.
+- `describe_sql_object` (`CALL QSYS2.GENERATE_SQL`), `get_related_objects` (`SYSTOOLS.RELATED_OBJECTS`) and `validate_query` (`QSYS2.PARSE_STATEMENT`) run statements that mapepire-server refuses on a basic-query-only connection. While the built-in pool is basic-query-only they are **not registered**, unless you set `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`. They then run on a second built-in pool without basic-query-only (`access=read call`), opened on their first statement; `execute_sql` and the catalog tools stay on the basic-query-only pool. Their statements are fixed and every value you pass is a bound parameter.
+- With `IBMI_BASIC_QUERY_ONLY=false` all built-in tools are registered and run on the one built-in pool.
+- While one of these tools is not registered, a YAML tool may use its name.
+
+The server logs at startup which case applies, for example:
+
+```text
+Not registering describe_sql_object, get_related_objects, validate_query: the built-in pool is basic-query-only, and mapepire-server would refuse their statements. Set IBMI_BUILTIN_FULL_ACCESS_TOOLS=true to run them on a separate connection without basic-query-only, or IBMI_BASIC_QUERY_ONLY=false.
+```
 
 ---
 
@@ -173,7 +190,7 @@ Null or undefined values are automatically stripped from each row to reduce resp
 
 ### get_related_objects
 
-Get all objects that depend on a database file — views, indexes, triggers, foreign keys, logical files, and more. Use for impact analysis before schema changes or to understand a table's dependency graph.
+Get all objects that depend on a database file — views, indexes, triggers, foreign keys, logical files, and more. Use for impact analysis before schema changes or to understand a table's dependency graph. Registered only when a connection without basic-query-only is available (see [Basic-query-only mode](#basic-query-only-mode)).
 
 **Catalog function:** `SYSTOOLS.RELATED_OBJECTS`
 
@@ -209,7 +226,7 @@ Get all objects that depend on a database file — views, indexes, triggers, for
 
 ### validate_query
 
-Validate SQL query syntax and verify that referenced tables, columns, functions, and procedures exist in the system catalog. This tool performs multi-step validation:
+Validate SQL query syntax and verify that referenced tables, columns, functions, and procedures exist in the system catalog. Registered only when a connection without basic-query-only is available (see [Basic-query-only mode](#basic-query-only-mode)). This tool performs multi-step validation:
 
 1. **Syntax check** — Uses `QSYS2.PARSE_STATEMENT` to parse the SQL statement
 2. **Table verification** — Cross-references parsed table names against `QSYS2.SYSTABLES`
@@ -277,20 +294,22 @@ Execute a SQL query on the IBM i database and return the results. Use this after
 
 #### Security
 
-`execute_sql` applies two layers of validation before running any query:
+`execute_sql` checks only the statement length (at most 10,000 characters) and then sends the statement to the built-in pool; the connection decides whether it may run. It no longer runs `QSYS2.PARSE_STATEMENT` before each statement.
 
-1. **AST/regex validation** via `SqlSecurityValidator` — checks read-only mode constraints and query length
-2. **Native IBM i validation** via `QSYS2.PARSE_STATEMENT` — confirms `SQL_STATEMENT_TYPE = 'QUERY'` when in read-only mode
+- **Basic-query-only (default)**: mapepire-server refuses anything other than SELECT or WITH over tables and views, with unqualified built-in functions. That includes CALL and schema-qualified table functions such as `TABLE(QSYS2.ACTIVE_JOB_INFO())`; catalog views such as `QSYS2.SYSTABLES` are fine. A refused statement returns JSON-RPC error `-32005` with `Statement refused by mapepire-server basic-query-only mode. Only basic queries are allowed: SELECT or WITH over tables and views, with unqualified built-in functions.` See [Refused statements](/server-config/basic-query-only#refused-statements).
+- **`IBMI_BASIC_QUERY_ONLY=false`**: the built-in pool gets `access=read call` unless `DB2i_JDBC_OPTIONS` sets `access`. The driver allows SELECT and CALL and refuses INSERT, UPDATE, DELETE and DDL sent directly, but does not limit what a called procedure does.
+
+The tool's description and `readOnlyHint` say whether the built-in pool is basic-query-only.
 
 <Note>
-By default, only SELECT queries are allowed (`IBMI_EXECUTE_SQL_READONLY=true`). Set `IBMI_EXECUTE_SQL_READONLY=false` to allow INSERT, UPDATE, DELETE, and other statement types.
+To let `execute_sql` write, set **both** `IBMI_BASIC_QUERY_ONLY=false` and `DB2i_JDBC_OPTIONS=access=all`. Before 0.8.0, `IBMI_EXECUTE_SQL_READONLY=false` alone did it; that variable now stops startup. See the [migration guide](/migration/basic-query-only).
 </Note>
 
 ---
 
 ### describe_sql_object
 
-Generate the SQL DDL statement for an IBM i database object. Use this to see the full CREATE definition of a table, view, index, procedure, function, or other object.
+Generate the SQL DDL statement for an IBM i database object. Use this to see the full CREATE definition of a table, view, index, procedure, function, or other object. Registered only when a connection without basic-query-only is available (see [Basic-query-only mode](#basic-query-only-mode)).
 
 **Catalog procedure:** `QSYS2.GENERATE_SQL`
 
@@ -363,10 +382,13 @@ Combine both flags for the complete text-to-SQL workflow. Each flag can also be 
 |----------|---------|-------------|
 | `IBMI_ENABLE_DEFAULT_TOOLS` | `false` | Enable the 5 schema discovery tools. |
 | `IBMI_ENABLE_EXECUTE_SQL` | `false` | Enable the `execute_sql` tool. |
-| `IBMI_EXECUTE_SQL_READONLY` | `true` | When `true`, `execute_sql` only allows SELECT queries. Set to `false` to permit data modification statements. |
+| `IBMI_BASIC_QUERY_ONLY` | `true` | Make the built-in pool basic-query-only. Only `false` or `0` (any case, spaces trimmed) turn it off; any other value, including a typo, keeps it on. |
+| `IBMI_BUILTIN_FULL_ACCESS_TOOLS` | `false` | Run `describe_sql_object`, `get_related_objects` and `validate_query` on a second built-in pool without basic-query-only while the built-in pool is basic-query-only. Only `true` or `1` turn it on. |
+
+`IBMI_EXECUTE_SQL_READONLY` was removed in 0.8.0 and stops startup for any value. See the [migration guide](/migration/basic-query-only).
 
 <Warning>
-`describe_sql_object` is **always registered** regardless of these flags. It generates DDL definitions and does not modify data.
+`describe_sql_object` needs no flag: it is registered whenever a connection without basic-query-only is available (`IBMI_BUILTIN_FULL_ACCESS_TOOLS=true` or `IBMI_BASIC_QUERY_ONLY=false`). It generates DDL definitions and does not modify data.
 </Warning>
 
 ### Examples
@@ -384,8 +406,12 @@ npx -y @ibm/ibmi-mcp-server@latest --execute-sql --tools ./tools
 # Only YAML tools (default — no built-in tools)
 npx -y @ibm/ibmi-mcp-server@latest --transport http --tools ./tools
 
+# All schema discovery tools, with validate_query and get_related_objects on a separate full-access pool
+IBMI_BUILTIN_FULL_ACCESS_TOOLS=true npx -y @ibm/ibmi-mcp-server@latest --builtin-tools --execute-sql
+
 # Enable write access for execute_sql
-IBMI_EXECUTE_SQL_READONLY=false npx -y @ibm/ibmi-mcp-server@latest --builtin-tools --execute-sql
+IBMI_BASIC_QUERY_ONLY=false DB2i_JDBC_OPTIONS='access=all' \
+  npx -y @ibm/ibmi-mcp-server@latest --builtin-tools --execute-sql
 ```
 
 ---
@@ -404,7 +430,7 @@ All built-in tools include [MCP tool annotations](https://modelcontextprotocol.i
 | `execute_sql` | Dynamic* | Dynamic* |
 | `describe_sql_object` | `true` | `false` |
 
-*`execute_sql` annotations change based on `IBMI_EXECUTE_SQL_READONLY`: when `true` (default), `readOnlyHint=true` and `destructiveHint=false`; when `false`, `readOnlyHint=false` and `destructiveHint=true`.
+*`execute_sql` annotations follow whether the built-in pool is basic-query-only (`IBMI_BASIC_QUERY_ONLY`): when it is (default), `readOnlyHint=true` and `destructiveHint=false`; with `IBMI_BASIC_QUERY_ONLY=false`, `readOnlyHint=false` and `destructiveHint=true`.
 
 ---
 

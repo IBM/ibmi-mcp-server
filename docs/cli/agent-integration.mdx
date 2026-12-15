@@ -30,7 +30,7 @@ The CLI uses semantic exit codes for programmatic error handling:
 | `1` | GENERAL | Connection failure or unexpected error |
 | `2` | USAGE | Invalid arguments or missing options |
 | `3` | QUERY | SQL execution error |
-| `4` | SECURITY | Read-only violation or forbidden operation |
+| `4` | SECURITY | Statement refused by [basic-query-only mode](/server-config/basic-query-only#refused-statements), or a forbidden keyword |
 | `5` | AUTH | Authentication failure |
 
 Some commands set an exit code even though they print a result:
@@ -51,6 +51,7 @@ case $? in
   0) echo "Connection OK" ;;
   1) echo "Connection failed — check host/port" ;;
   3) echo "SQL error — check query syntax" ;;
+  4) echo "Refused — not a basic query; rerun with --no-basic-query-only if it must write" ;;
   5) echo "Auth failed — check credentials" ;;
 esac
 ```
@@ -70,6 +71,8 @@ When output is JSON, errors include a machine-readable error code:
 ```
 
 Error codes: `GENERAL_ERROR`, `USAGE_ERROR`, `CONNECTION_ERROR`, `QUERY_ERROR`, `SQL_ERROR`, `SECURITY_VIOLATION`, `AUTH_FAILURE`, `NOT_FOUND`, `TIMEOUT`
+
+A statement refused by basic-query-only mode (the default) has code `SECURITY_VIOLATION` and exit code `4`; the submitted SQL is not echoed in the message.
 
 ---
 
@@ -171,7 +174,8 @@ tables=$(ibmi tables SAMPLE --raw | jq -r '.data[].TABLE_NAME')
 columns=$(ibmi columns SAMPLE EMPLOYEE --raw)
 
 # Step 4: Validate the generated query (no execution).
-# validate exits 3 when a check fails.
+# validate exits 3 when a check fails. It runs on a second, full-access
+# connection unless the system sets builtinFullAccessTools: false.
 if ! ibmi validate "SELECT EMPNO, SALARY FROM SAMPLE.EMPLOYEE WHERE SALARY > 50000"; then
   echo "Query validation failed"
   exit 1
