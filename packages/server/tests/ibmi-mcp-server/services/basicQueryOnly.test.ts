@@ -10,7 +10,9 @@ import {
   applyBuiltinBasicQueryOnly,
   basicQueryRefusalError,
   BASIC_QUERY_REFUSAL_MESSAGE,
+  basicQueryOnlyStartupProblem,
   builtinFullAccessProblem,
+  removedToolSettingProblems,
   isBasicQueryRefusal,
   MapepireVersionError,
   MapepireVersionGate,
@@ -239,6 +241,64 @@ describe("builtinFullAccessProblem", () => {
         IBMI_BUILTIN_FULL_ACCESS_TOOLS: "true",
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("basicQueryOnlyStartupProblem", () => {
+  it("reports a removed setting first", () => {
+    expect(
+      basicQueryOnlyStartupProblem({ access: "all" } as JDBCOptions, {
+        IBMI_EXECUTE_SQL_READONLY: "false",
+      }),
+    ).toMatch(/^IBMI_EXECUTE_SQL_READONLY was removed in 0.8.0/);
+  });
+
+  it("reports a DB2i_JDBC_OPTIONS access that conflicts with basic-query-only", () => {
+    expect(
+      basicQueryOnlyStartupProblem({ access: "all" } as JDBCOptions, {}),
+    ).toMatch(
+      /^Conflicting JDBC option access=all for the built-in pool \(DB2i_JDBC_OPTIONS\)/,
+    );
+    expect(
+      basicQueryOnlyStartupProblem({ access: "all" } as JDBCOptions, {
+        IBMI_BASIC_QUERY_ONLY: "false",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("reports access=read only with IBMI_BUILTIN_FULL_ACCESS_TOOLS=true", () => {
+    expect(
+      basicQueryOnlyStartupProblem({ access: "read only" } as JDBCOptions, {
+        IBMI_BUILTIN_FULL_ACCESS_TOOLS: "true",
+      }),
+    ).toMatch(/^IBMI_BUILTIN_FULL_ACCESS_TOOLS=true runs validate_query/);
+  });
+
+  it("is undefined for the defaults", () => {
+    expect(basicQueryOnlyStartupProblem(undefined, {})).toBeUndefined();
+  });
+});
+
+describe("removedToolSettingProblems", () => {
+  it("names each tool that sets security.readOnly, with its source", () => {
+    expect(
+      removedToolSettingProblems({
+        tools: {
+          a: { source: "s1", security: { readOnly: true } },
+          b: { source: "s2", security: { maxQueryLength: 10 } },
+          c: { security: { readOnly: false } },
+        },
+      }),
+    ).toEqual([
+      "tools.a.security.readOnly was removed in 0.8.0: basic-query-only is now set on the source (sources.s1.basic-query-only, default true). See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only",
+      "tools.c.security.readOnly was removed in 0.8.0: basic-query-only is now set on the source (sources.<source>.basic-query-only, default true). See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only",
+    ]);
+  });
+
+  it("ignores documents without tools", () => {
+    expect(removedToolSettingProblems(null)).toEqual([]);
+    expect(removedToolSettingProblems({ sources: {} })).toEqual([]);
+    expect(removedToolSettingProblems({ tools: "x" })).toEqual([]);
   });
 });
 

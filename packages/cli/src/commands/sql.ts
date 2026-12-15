@@ -190,10 +190,6 @@ export function registerSqlCommand(program: Command): void {
 
       // Existing single-system path (unchanged)
       await withConnection(cmd, "execute_sql", async (resolved, ctx) => {
-        // Configure read-only mode based on CLI flag and system config
-        const readOnly =
-          (opts["readOnly"] as boolean) || resolved.config.readOnly;
-
         // Confirm execution if system requires it
         if (resolved.config.confirm && !opts["yes"] && process.stdin.isTTY) {
           await confirmExecution([resolved.name]);
@@ -203,13 +199,11 @@ export function registerSqlCommand(program: Command): void {
         const maxRows = limit ?? resolved.config.maxRows;
         const execSql = applyRowLimit(sql, maxRows);
 
-        // Configure execute_sql tool security before importing
+        // What the statement may do is decided by the connection
+        // (basic-query-only), not by the tool.
         const { configureExecuteSqlTool, executeSqlTool } =
           await import("@ibm/ibmi-mcp-server/tools");
-        configureExecuteSqlTool({
-          enabled: true,
-          security: { readOnly },
-        });
+        configureExecuteSqlTool({ enabled: true });
         const logicFn = executeSqlTool.logic;
 
         const result = await logicFn({ sql: execSql }, ctx, {} as SdkContext);
@@ -266,20 +260,15 @@ async function handleMultiSystemSql(
 
       const systems = resolveSystems(systemFlag);
 
-      // Enforce read-only: true if CLI flag is set OR any target system requires it
-      const readOnly =
-        (opts["readOnly"] as boolean) || systems.some((s) => s.config.readOnly);
-
-      if (readOnly) {
-        const { SqlSecurityValidator } =
-          await import("@ibm/ibmi-mcp-server/services");
-        const ctx = createCliContext("multi_sql_security");
-        SqlSecurityValidator.validateQuery(
-          sql,
-          { readOnly: true, maxQueryLength: 10000 },
-          ctx,
-        );
-      }
+      // Length limit only: what the statement may do is decided by each
+      // system's connection (basic-query-only).
+      const { SqlSecurityValidator } =
+        await import("@ibm/ibmi-mcp-server/services");
+      SqlSecurityValidator.validateQuery(
+        sql,
+        { maxQueryLength: 10000 },
+        createCliContext("multi_sql_security"),
+      );
 
       // One confirmation covers every target that requires it. Never run
       // unconfirmed: without a terminal to ask on, --yes is required.

@@ -19,8 +19,6 @@ tools:
       SELECT *
         FROM qsys2.user_info_basic
         WHERE limit_capabilities = '*YES'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -35,8 +33,6 @@ tools:
       SELECT *
         FROM qsys2.command_info
         WHERE allow_limited_user = 'YES'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -48,8 +44,6 @@ tools:
     description: "Repopulate the special authority detail in the SYSTOOLS MQT"
     statement: |
       REFRESH TABLE systools.special_authority_data_mart
-    security:
-      readOnly: false
     annotations:
       readOnlyHint: false
       idempotentHint: true
@@ -64,8 +58,6 @@ tools:
         FROM systools.special_authority_data_mart
         WHERE special_authority IN ('*ALLOBJ', '*SAVSYS')
         ORDER BY user_name
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -93,8 +85,6 @@ tools:
           AND object_operational = 'YES'
           AND ('PF' = (SELECT objattribute
                          FROM TABLE (qsys2.object_statistics(lib_name, '*FILE', object_name))))
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -121,8 +111,6 @@ tools:
           AND data_add = 'YES'
           AND ('PF' = (SELECT objattribute
                          FROM TABLE (qsys2.object_statistics(lib_name, '*FILE', object_name))))
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -149,8 +137,6 @@ tools:
           AND data_delete = 'YES'
           AND ('PF' = (SELECT objattribute
                          FROM TABLE (qsys2.object_statistics(lib_name, '*FILE', object_name))))
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -177,8 +163,6 @@ tools:
           AND data_update = 'YES'
           AND ('PF' = (SELECT objattribute
                          FROM TABLE (qsys2.object_statistics(lib_name, '*FILE', object_name))))
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -207,8 +191,6 @@ tools:
           AND (object_alter = 'YES' OR object_management = 'YES')
           AND ('PF' = (SELECT objattribute
                          FROM TABLE (qsys2.object_statistics(lib_name, '*FILE', object_name))))
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -226,8 +208,6 @@ tools:
           AND object_name NOT IN ('QDBSHR', 'QDBSHRDO', 'QDOC', 'QTMPLPD')
           AND user_name = '*PUBLIC'
           AND object_authority <> '*EXCLUDE'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -244,8 +224,6 @@ tools:
           AND object_type = '*CMD'
           AND object_name IN ('ADDPFTRG', 'CRTPGM', 'CRTSRVPGM', 'SAVOBJ', 'SAVLIB', 'CRTDUPOBJ', 'CPYF')
           AND user_name = '*PUBLIC'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -264,8 +242,6 @@ tools:
       SELECT objname, object_audit
         FROM TABLE (qsys2.object_statistics('QSYS', '*CMD'))
         WHERE objname IN (:command_names)
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -283,8 +259,6 @@ tools:
           AND user_name = '*PUBLIC'
           AND object_name NOT IN ('QDBSHR', 'QDBSHRDO', 'QDOC', 'QTMPLPD')
           AND object_authority <> '*EXCLUDE'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -302,8 +276,6 @@ tools:
           AND user_name = '*PUBLIC'
           AND object_name NOT IN ('QDBSHR', 'QDBSHRDO', 'QDOC', 'QTMPLPD')
           AND object_authority <> '*EXCLUDE'
-    security:
-      readOnly: false
     annotations:
       readOnlyHint: false
       idempotentHint: false
@@ -337,8 +309,6 @@ tools:
                    AND ('PF' = (SELECT objattribute
                                   FROM TABLE (qsys2.object_statistics(lib_name, '*FILE', object_name))))
              ) priv
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -364,8 +334,6 @@ tools:
           AND data_read = 'YES'
           AND data_add = 'YES'
           AND data_execute = 'YES'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -394,8 +362,6 @@ tools:
         WHERE authorization_user = '*PUBLIC'
           AND object_authority NOT IN ('*EXCLUDE', '*AUTL')
         ORDER BY lib_name, pgm_name, obj_type
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true

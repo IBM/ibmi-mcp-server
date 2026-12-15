@@ -18,8 +18,6 @@ tools:
       SELECT system_value
         FROM qsys2.system_value_info
         WHERE system_value_name = 'QSYSLIBL'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -33,8 +31,6 @@ tools:
       SELECT *
         FROM qsys2.library_list_info
         WHERE "TYPE" = 'SYSTEM'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -51,8 +47,6 @@ tools:
           AND system_object_name = 'CHGSYSLIBL' 
           AND object_type = '*CMD'
           AND authorization_name = '*PUBLIC'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -66,8 +60,6 @@ tools:
       SELECT system_value
         FROM qsys2.system_value_info
         WHERE system_value_name = 'QUSRLIBL'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -80,8 +72,6 @@ tools:
     statement: |
       SELECT *
         FROM qsys2.library_list_info
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -103,8 +93,6 @@ tools:
                    )
              ) priv
         WHERE priv.authorization_user = '*PUBLIC'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -128,8 +116,6 @@ tools:
         WHERE priv.authorization_user = '*PUBLIC' AND 
               priv.object_authority   <> '*USE'   AND
               libl.system_schema_name not in ('QTEMP')
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -153,8 +139,6 @@ tools:
         type: string
         description: "Name of the library to check"
         required: true
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true

@@ -3,19 +3,17 @@
  *
  * Drives the real execute_sql logic (executeSqlTool.logic) with a mocked
  * connection pool and checks that it:
- * - Validates SQL using IBM i's PARSE_STATEMENT before executing
- * - Enforces readonly mode restrictions
- * - Fails closed on validation errors
- * - Strips trailing semicolons before validation and execution
+ * - Sends the statement once, without asking IBM i for its type first
+ * - Leaves what the statement may do to the connection (basic-query-only)
+ * - Enforces the maximum query length before anything is sent
+ * - Reports a basic-query-only refusal as a security error
+ * - Strips trailing semicolons before execution
  *
  * @module tests/unit/tools/executeSql.tool.test
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import {
-  JsonRpcErrorCode,
-  McpError,
-} from "../../../src/types-global/errors.js";
+import { JsonRpcErrorCode } from "../../../src/types-global/errors.js";
 import { createRequestContext } from "../../../src/utils/internal/requestContext.js";
 
 // Mock the IBMiConnectionPool before importing the module
@@ -41,7 +39,8 @@ vi.mock("../../../src/config/index.js", () => ({
   config: {
     ibmi_enableDefaultTools: false,
     ibmi_enableExecuteSql: true,
-    ibmi_executeSqlReadonly: true,
+    basicQueryOnly: true,
+    builtinFullAccessTools: false,
     logLevel: "debug",
     logsPath: null,
     environment: "test",
@@ -66,35 +65,12 @@ import { IBMiConnectionPool } from "../../../src/ibmi-mcp-server/services/connec
 import {
   executeSqlTool,
   configureExecuteSqlTool,
+  executeSqlDescription,
 } from "../../../src/ibmi-mcp-server/tools/executeSql.tool.js";
-import type { QueryResult } from "@ibm/mapepire-js";
-
-// Helper to create mock QueryResult objects
-function createMockQueryResult<T = unknown>(
-  data: T[] | null | undefined,
-  options?: {
-    success?: boolean;
-    sql_rc?: number;
-    execution_time?: number;
-  },
-): QueryResult<T> {
-  return {
-    success: options?.success ?? true,
-    data: data as T[],
-    metadata: { column_count: 0, columns: [], job: "" },
-    has_results: (data && data.length > 0) ?? false,
-    update_count: 0,
-    id: "mock-query-id",
-    is_done: true,
-    sql_rc: options?.sql_rc ?? 0,
-    sql_state: "00000",
-    execution_time: options?.execution_time ?? 0,
-  } as QueryResult<T>;
-}
 
 const mockSdkContext = {} as Parameters<typeof executeSqlTool.logic>[2];
 
-describe("execute_sql - PARSE_STATEMENT Runtime Validation", () => {
+describe("execute_sql", () => {
   const context = createRequestContext();
   const mockExecuteQuery = vi.mocked(IBMiConnectionPool.executeQuery);
   const mockExecuteQueryWithPagination = vi.mocked(
@@ -107,15 +83,9 @@ describe("execute_sql - PARSE_STATEMENT Runtime Validation", () => {
   const run = (sql: string) =>
     executeSqlTool.logic({ sql }, context, mockSdkContext);
 
-  /** Statement type IBM i's PARSE_STATEMENT reports for the query */
-  const mockParsedType = (statementType: string) =>
-    mockExecuteQuery.mockResolvedValue(
-      createMockQueryResult([{ SQL_STATEMENT_TYPE: statementType }]),
-    );
-
   beforeEach(() => {
     vi.clearAllMocks();
-    configureExecuteSqlTool({ security: { readOnly: true } });
+    configureExecuteSqlTool({ security: { maxQueryLength: 10000 } });
     mockExecuteQueryWithPagination.mockResolvedValue({
       data: RESULT_ROWS,
       success: true,
@@ -125,230 +95,44 @@ describe("execute_sql - PARSE_STATEMENT Runtime Validation", () => {
     });
   });
 
-  describe("Read-Only Mode - Valid Queries", () => {
-    it("should allow SELECT queries in readonly mode", async () => {
-      // Mock successful PARSE_STATEMENT result for SELECT
-      mockParsedType("QUERY");
-
+  describe("execution", () => {
+    it("sends the statement once and returns its rows", async () => {
       const result = await run("SELECT * FROM QIWS.QCUSTCDT");
 
       expect(result.success).toBe(true);
       expect(result.data).toEqual(RESULT_ROWS);
-      expect(result.rowCount).toBe(2);
-
-      expect(mockExecuteQuery).toHaveBeenCalledWith(
-        expect.stringContaining("PARSE_STATEMENT"),
-        ["SELECT * FROM QIWS.QCUSTCDT"],
-        context,
-      );
-      expect(mockExecuteQueryWithPagination).toHaveBeenCalledWith(
+      expect(mockExecuteQueryWithPagination).toHaveBeenCalledTimes(1);
+      expect(mockExecuteQueryWithPagination.mock.calls[0]![0]).toBe(
         "SELECT * FROM QIWS.QCUSTCDT",
-        [],
-        context,
       );
     });
 
-    it("should allow complex SELECT with CTEs in readonly mode", async () => {
-      mockParsedType("QUERY");
+    it("does not ask IBM i for the statement type first", async () => {
+      await run("SELECT * FROM QIWS.QCUSTCDT");
 
-      const complexQuery = `
-        WITH sales_summary AS (
-          SELECT region, SUM(amount) as total
-          FROM sales
-          GROUP BY region
-        )
-        SELECT * FROM sales_summary WHERE total > 1000
-      `;
+      expect(mockExecuteQuery).not.toHaveBeenCalled();
+      const sent = mockExecuteQueryWithPagination.mock.calls.map((c) => c[0]);
+      expect(sent.join(" ")).not.toContain("PARSE_STATEMENT");
+    });
 
-      const result = await run(complexQuery);
+    it("strips trailing semicolons before execution", async () => {
+      await run("SELECT 1 FROM SYSIBM.SYSDUMMY1;;  ");
+
+      expect(mockExecuteQueryWithPagination.mock.calls[0]![0]).toBe(
+        "SELECT 1 FROM SYSIBM.SYSDUMMY1",
+      );
+    });
+
+    it("leaves a write to the connection instead of refusing it itself", async () => {
+      const result = await run("DELETE FROM QIWS.QCUSTCDT");
 
       expect(result.success).toBe(true);
-      expect(mockExecuteQueryWithPagination).toHaveBeenCalledTimes(1);
-    });
-
-    it("should allow SELECT with UNION in readonly mode", async () => {
-      mockParsedType("QUERY");
-
-      const unionQuery = `
-        SELECT name FROM employees
-        UNION
-        SELECT name FROM contractors
-      `;
-
-      const result = await run(unionQuery);
-
-      expect(result.success).toBe(true);
-      expect(mockExecuteQueryWithPagination).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe("Read-Only Mode - Blocked Queries", () => {
-    // The statement text passes the local validator, so these cases exercise
-    // the PARSE_STATEMENT layer: whatever IBM i classifies as a non-query
-    // must be rejected and never executed.
-    it.each(["INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "DROP", "ALTER"])(
-      "should reject statements IBM i parses as %s in readonly mode",
-      async (statementType) => {
-        mockParsedType(statementType);
-
-        const result = await run("SELECT * FROM QIWS.QCUSTCDT");
-
-        expect(result.success).toBe(false);
-        expect(result.error?.code).toBe(
-          String(JsonRpcErrorCode.ValidationError),
-        );
-        expect(result.error?.message).toContain(
-          `Non-query statement '${statementType}'`,
-        );
-        expect(result.error?.message).toContain(
-          "not allowed in read-only mode",
-        );
-        expect(result.error?.details).toMatchObject({
-          sqlStatementType: statementType,
-          readOnly: true,
-          validationMethod: "parse_statement",
-        });
-        expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
-      },
-    );
-
-    it.each([
-      "INSERT INTO users (name) VALUES ('test')",
-      "UPDATE users SET name = 'test' WHERE id = 1",
-      "DELETE FROM users WHERE id = 1",
-      "MERGE INTO target USING source ON target.id = source.id",
-      "CREATE TABLE test (id INT)",
-      "DROP TABLE test",
-      "ALTER TABLE test ADD COLUMN name VARCHAR(50)",
-    ])(
-      "should reject %s before it reaches the database in readonly mode",
-      async (sql) => {
-        const result = await run(sql);
-
-        expect(result.success).toBe(false);
-        expect(result.error?.code).toBe(
-          String(JsonRpcErrorCode.ValidationError),
-        );
-        expect(mockExecuteQuery).not.toHaveBeenCalled();
-        expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
-      },
-    );
-  });
-
-  describe("Non-Read-Only Mode", () => {
-    beforeEach(() => {
-      configureExecuteSqlTool({ security: { readOnly: false } });
-    });
-
-    it.each([
-      ["SELECT", "QUERY", "SELECT * FROM QIWS.QCUSTCDT"],
-      ["INSERT", "INSERT", "INSERT INTO users (name) VALUES ('test')"],
-      ["UPDATE", "UPDATE", "UPDATE users SET name = 'test' WHERE id = 1"],
-      ["DELETE", "DELETE", "DELETE FROM users WHERE id = 1"],
-    ])(
-      "should allow %s statements in non-readonly mode",
-      async (_label, statementType, sql) => {
-        mockParsedType(statementType);
-
-        const result = await run(sql);
-
-        expect(result.success).toBe(true);
-        expect(mockExecuteQueryWithPagination).toHaveBeenCalledWith(
-          sql,
-          [],
-          context,
-        );
-      },
-    );
-  });
-
-  describe("Syntax Error Handling", () => {
-    it("should reject queries with syntax errors (empty result)", async () => {
-      // Empty result from PARSE_STATEMENT indicates syntax error
-      mockExecuteQuery.mockResolvedValue(createMockQueryResult([]));
-
-      const result = await run("SELECT * FROMM invalid");
-
-      expect(result.success).toBe(false);
-      expect(result.error?.code).toBe(String(JsonRpcErrorCode.ValidationError));
-      expect(result.error?.message).toContain("SQL syntax error");
-      expect(result.error?.message).toContain("could not be parsed");
-      expect(result.error?.details).toMatchObject({
-        validationMethod: "parse_statement",
-      });
-      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
-    });
-
-    it("should reject queries with malformed SQL", async () => {
-      mockExecuteQuery.mockResolvedValue(createMockQueryResult([]));
-
-      const result = await run("INVALID SQL QUERY ;;;");
-
-      expect(result.success).toBe(false);
-      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
-    });
-
-    it("should truncate long queries in error messages", async () => {
-      mockExecuteQuery.mockResolvedValue(createMockQueryResult([]));
-
-      const longQuery = "SELECT * FROM table WHERE " + "x = 1 AND ".repeat(50);
-
-      const result = await run(longQuery);
-
-      expect(result.success).toBe(false);
-      expect(result.error?.details?.query).toHaveLength(103); // 100 chars + "..."
-      expect(result.error?.details?.query).toContain("...");
-    });
-  });
-
-  describe("Fail-Closed Error Handling", () => {
-    it("should fail closed on PARSE_STATEMENT execution error", async () => {
-      mockExecuteQuery.mockRejectedValue(new Error("Connection failed"));
-
-      const result = await run("SELECT * FROM users");
-
-      expect(result.success).toBe(false);
-      expect(result.error?.code).toBe(String(JsonRpcErrorCode.ValidationError));
-      expect(result.error?.message).toContain(
-        "Unable to execute PARSE_STATEMENT",
+      expect(mockExecuteQueryWithPagination.mock.calls[0]![0]).toBe(
+        "DELETE FROM QIWS.QCUSTCDT",
       );
-      expect(result.error?.details).toMatchObject({
-        validationMethod: "parse_statement",
-        originalError: "Connection failed",
-      });
-      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
     });
 
-    it("should fail closed on unexpected errors", async () => {
-      mockExecuteQuery.mockRejectedValue("Unexpected string error");
-
-      const result = await run("SELECT * FROM users");
-
-      expect(result.success).toBe(false);
-      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
-    });
-
-    it("should report McpError from PARSE_STATEMENT as-is", async () => {
-      const originalError = new McpError(
-        JsonRpcErrorCode.DatabaseError,
-        "Custom database error",
-        { custom: "details" },
-      );
-
-      mockExecuteQuery.mockRejectedValue(originalError);
-
-      const result = await run("SELECT * FROM users");
-
-      // McpErrors are reported as-is (not wrapped)
-      expect(result.success).toBe(false);
-      expect(result.error?.code).toBe(String(JsonRpcErrorCode.DatabaseError));
-      expect(result.error?.message).toBe("Custom database error");
-      expect(result.error?.details).toEqual({ custom: "details" });
-      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
-    });
-
-    it("should report a failed query execution as an error", async () => {
-      mockParsedType("QUERY");
+    it("reports a failed query as a database error", async () => {
       mockExecuteQueryWithPagination.mockRejectedValue(
         new Error("SQL0204 - USERS not found"),
       );
@@ -361,84 +145,58 @@ describe("execute_sql - PARSE_STATEMENT Runtime Validation", () => {
     });
   });
 
-  describe("Edge Cases", () => {
-    it("should handle queries with missing SQL_STATEMENT_TYPE", async () => {
-      mockExecuteQuery.mockResolvedValue(
-        createMockQueryResult([{}]), // No SQL_STATEMENT_TYPE field
+  describe("basic-query-only refusal", () => {
+    it("reports it as a security error without the SQL", async () => {
+      mockExecuteQueryWithPagination.mockRejectedValue(
+        new Error("Only basic queries are allowed, 42505, -99999"),
       );
 
-      // Should treat empty string as non-QUERY in readonly mode
-      const result = await run("SELECT * FROM users");
+      const result = await run("DELETE FROM SECRET.PAYROLL");
 
       expect(result.success).toBe(false);
-      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
+      expect(result.error?.code).toBe(String(JsonRpcErrorCode.Forbidden));
+      expect(result.error?.message).toBe(
+        "Statement refused by mapepire-server basic-query-only mode. Only basic queries are allowed: SELECT or WITH over tables and views, with unqualified built-in functions.",
+      );
+      expect(result.error?.details).toEqual({
+        category: "security",
+        violation: "BASIC_QUERY_ONLY",
+        basicQueryOnly: true,
+        sqlState: "42505",
+        source: "builtin",
+      });
+      expect(JSON.stringify(result.error)).not.toContain("PAYROLL");
     });
-
-    it("should handle lowercase statement types", async () => {
-      mockParsedType("query"); // lowercase
-
-      // Should convert to uppercase and match
-      const result = await run("SELECT * FROM users");
-
-      expect(result.success).toBe(true);
-    });
-
-    it("should handle null data in result", async () => {
-      mockExecuteQuery.mockResolvedValue(createMockQueryResult(null));
-
-      const result = await run("SELECT * FROM users");
-
-      expect(result.success).toBe(false);
-      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
-    });
-
-    it("should handle undefined data in result", async () => {
-      mockExecuteQuery.mockResolvedValue(createMockQueryResult(undefined));
-
-      const result = await run("SELECT * FROM users");
-
-      expect(result.success).toBe(false);
-      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
-    });
-
-    it.each(["SELECT * FROM users;", "SELECT * FROM users;;; "])(
-      "should strip trailing semicolons before validating and executing: %j",
-      async (sql) => {
-        mockParsedType("QUERY");
-
-        const result = await run(sql);
-
-        expect(result.success).toBe(true);
-        // Both PARSE_STATEMENT and the execution see the sanitized statement
-        expect(mockExecuteQuery).toHaveBeenCalledWith(
-          expect.stringContaining("PARSE_STATEMENT"),
-          ["SELECT * FROM users"],
-          context,
-        );
-        expect(mockExecuteQueryWithPagination).toHaveBeenCalledWith(
-          "SELECT * FROM users",
-          [],
-          context,
-        );
-      },
-    );
   });
 
-  describe("PARSE_STATEMENT Query Structure", () => {
-    it("should use correct PARSE_STATEMENT parameters", async () => {
-      mockParsedType("QUERY");
+  describe("maximum query length", () => {
+    it("refuses a statement over the limit before anything is sent", async () => {
+      configureExecuteSqlTool({ security: { maxQueryLength: 20 } });
 
-      await run("SELECT * FROM test");
+      const result = await run("SELECT * FROM QIWS.QCUSTCDT WHERE 1 = 1");
 
-      // Verify the PARSE_STATEMENT query structure
-      const callArgs = mockExecuteQuery.mock.calls[0]!;
-      expect(callArgs[0]).toContain("PARSE_STATEMENT");
-      expect(callArgs[0]).toContain("SQL_STATEMENT =>");
-      expect(callArgs[0]).toContain("NAMING => '*SQL'");
-      expect(callArgs[0]).toContain("DECIMAL_POINT => '*PERIOD'");
-      expect(callArgs[0]).toContain("SQL_STRING_DELIMITER => '*APOSTSQL'");
-      expect(callArgs[0]).toContain("DISTINCT SQL_STATEMENT_TYPE");
-      expect(callArgs[1]).toEqual(["SELECT * FROM test"]);
+      expect(result.success).toBe(false);
+      expect(result.error?.code).toBe(String(JsonRpcErrorCode.ValidationError));
+      expect(result.error?.message).toContain("exceeds maximum length of 20");
+      expect(mockExecuteQueryWithPagination).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("description and annotations", () => {
+    it("follow the built-in pool being basic-query-only", () => {
+      expect(executeSqlTool.description).toBe(executeSqlDescription(true));
+      expect(executeSqlTool.annotations).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+    });
+
+    it("say what each mode allows", () => {
+      expect(executeSqlDescription(true)).toContain("basic-query-only");
+      expect(executeSqlDescription(true)).toContain("refuses anything else");
+      expect(executeSqlDescription(false)).toContain("not basic-query-only");
+      expect(executeSqlDescription(false)).toContain("access=read call");
     });
   });
 });

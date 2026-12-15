@@ -594,3 +594,109 @@ tools:
     });
   });
 });
+
+describe("Basic-query-only", () => {
+  const SOURCE = `
+sources:
+  ibmi-system:
+    host: localhost
+    user: tester
+    password: not-a-real-password
+`;
+
+  it.each(["true", "false"])(
+    "refuses security.readOnly: %s with an error that names its replacement",
+    async (value) => {
+      const message = await loadError(
+        parseYaml(`${SOURCE}
+tools:
+  old_tool:
+    source: ibmi-system
+    description: "Still says readOnly"
+    statement: "SELECT 1 FROM SYSIBM.SYSDUMMY1"
+    security:
+      readOnly: ${value}
+      maxQueryLength: 500
+`),
+      );
+
+      expect(message).toContain(
+        "tools.old_tool.security.readOnly was removed in 0.8.0: basic-query-only is now set on the source (sources.ibmi-system.basic-query-only, default true). See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only",
+      );
+      expect(message).not.toContain("Unrecognized key");
+    },
+  );
+
+  it("accepts basic-query-only on a source and refuses a non-boolean", async () => {
+    const result = await parseYaml(`
+sources:
+  ibmi-admin:
+    host: localhost
+    user: tester
+    password: not-a-real-password
+    basic-query-only: false
+`);
+    expect(result.config.sources?.["ibmi-admin"]?.["basic-query-only"]).toBe(
+      false,
+    );
+
+    const message = await loadError(
+      parseYaml(`
+sources:
+  ibmi-admin:
+    host: localhost
+    user: tester
+    password: not-a-real-password
+    basic-query-only: "no"
+`),
+    );
+    expect(message).toContain("sources.ibmi-admin.basic-query-only");
+  });
+
+  it("loads a write statement, and warns when its source is basic-query-only", async () => {
+    const warning = vi.spyOn(logger, "warning");
+
+    const result = await parseYaml(`${SOURCE}
+tools:
+  purge_rows:
+    source: ibmi-system
+    description: "A write on a basic-query-only source"
+    statement: "DELETE FROM QIWS.QCUSTCDT"
+`);
+
+    expect(result.config.tools?.["purge_rows"]).toBeDefined();
+    expect(warning).toHaveBeenCalledWith(
+      expect.objectContaining({ toolName: "purge_rows" }),
+      "Tool 'purge_rows' runs a DELETE statement on source 'ibmi-system', which is basic-query-only, so mapepire-server will refuse it. Point the tool at a source with basic-query-only: false if it needs one.",
+    );
+  });
+
+  it("does not warn for a write on a source with basic-query-only: false, or for a query", async () => {
+    const warning = vi.spyOn(logger, "warning");
+
+    await parseYaml(`
+sources:
+  ibmi-admin:
+    host: localhost
+    user: tester
+    password: not-a-real-password
+    basic-query-only: false
+  ibmi-system:
+    host: localhost
+    user: tester
+    password: not-a-real-password
+tools:
+  run_command:
+    source: ibmi-admin
+    description: "A CALL on its own source"
+    statement: "CALL QSYS2.QCMDEXC('DSPLIBL')"
+  read_rows:
+    source: ibmi-system
+    description: "A query"
+    statement: "SELECT * FROM QIWS.QCUSTCDT"
+`);
+
+    const messages = warning.mock.calls.map((call) => String(call[1]));
+    expect(messages.filter((m) => m.includes("basic-query-only"))).toEqual([]);
+  });
+});

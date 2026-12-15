@@ -103,11 +103,6 @@ const STATEMENTS = [
       ],
     },
   },
-  // execute_sql asks for the statement type before it runs anything.
-  {
-    match: "DISTINCT SQL_STATEMENT_TYPE",
-    reply: { rows: [{ SQL_STATEMENT_TYPE: "QUERY" }] },
-  },
   // validate_query: a table, one of its columns and a function to look up.
   {
     match: "QSYS2.PARSE_STATEMENT",
@@ -188,12 +183,7 @@ const BUILTIN_TOOLS: Array<[string, AnyTool, unknown, string[]]> = [
       "FROM QSYS2.SYSCOLUMNS WHERE",
     ],
   ],
-  [
-    "execute_sql",
-    executeSqlTool,
-    { sql: CUSTOMER_QUERY },
-    ["DISTINCT SQL_STATEMENT_TYPE", CUSTOMER_QUERY],
-  ],
+  ["execute_sql", executeSqlTool, { sql: CUSTOMER_QUERY }, [CUSTOMER_QUERY]],
 ];
 
 /** A source whose credentials are the variables of the service profile. */
@@ -582,8 +572,7 @@ describe("built-in OAuth mode", () => {
         ),
       );
 
-      // One statement for each of the first caller's three calls; two
-      // (the statement type, then the statement) for each of the second's.
+      // One statement for each call: execute_sql sends the statement only.
       const seen = statements(mark).map(({ profile, sql, parameters }) => [
         profile,
         `${String(sql)} ${JSON.stringify(parameters ?? [])}`,
@@ -592,7 +581,7 @@ describe("built-in OAuth mode", () => {
         Array(3).fill(["TESTUSER", expect.any(String)]),
       );
       expect(seen.filter(([, text]) => !text!.includes("'first'"))).toEqual(
-        Array(6).fill(["OTHERUSR", expect.stringContaining("'second'")]),
+        Array(3).fill(["OTHERUSR", expect.stringContaining("'second'")]),
       );
       expect(fake.connects.map(({ profile }) => profile)).toEqual([
         "TESTUSER",
@@ -603,10 +592,10 @@ describe("built-in OAuth mode", () => {
       expectNoPoolWasTouched();
     });
 
-    it("refuses a write before anything is sent", async () => {
+    it("refuses a statement the tool's security settings forbid before anything is sent", async () => {
       const caller = await signOn("TESTUSER");
       const mark = fake.requests.length;
-      const readOnly = { readOnly: true };
+      const readOnly = { forbiddenKeywords: ["DELETE"] };
       const write = "DELETE FROM QIWS.QCUSTCDT";
 
       await expect(
@@ -635,18 +624,13 @@ describe("built-in OAuth mode", () => {
           ),
         ),
       ).rejects.toMatchObject({ code: JsonRpcErrorCode.ValidationError });
-      const refused = await as(caller, () =>
-        call(executeSqlTool, { sql: write }),
-      );
-      expect(refused.success).toBe(false);
 
       expect(fake.requests.slice(mark)).toEqual([]);
 
-      // The same statement runs when the tool allows writes.
+      // The same statement is sent when the tool does not forbid it: whether
+      // it may run is then up to the connection.
       await as(caller, () =>
-        executeQuery(write, [], context, {
-          securityConfig: { readOnly: false },
-        }),
+        executeQuery(write, [], context, { securityConfig: {} }),
       );
       expect(statements(mark)).toEqual([
         expect.objectContaining({ profile: "TESTUSER", sql: write }),
@@ -943,7 +927,7 @@ tools:
 describe("every other mode", () => {
   const SQL = "SELECT 1 FROM SYSIBM.SYSDUMMY1";
   const PAGE = { success: true, data: [{ "00001": 1 }] };
-  const security = { readOnly: true };
+  const security = { forbiddenKeywords: ["DELETE"] };
   const withToken: AuthInfo = {
     token: "t",
     clientId: "c",

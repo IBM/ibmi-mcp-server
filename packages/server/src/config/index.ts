@@ -560,13 +560,6 @@ const EnvSchema = z.object({
     .default("false")
     .transform((val) => val === "true"),
 
-  /** Control readonly mode for execute_sql tool. When true (default), only SELECT queries are allowed. */
-  IBMI_EXECUTE_SQL_READONLY: z
-    .string()
-    .optional()
-    .default("true")
-    .transform((val) => val === "true" || val === "1"),
-
   /** Enable built-in default tools for text-to-SQL workflows (list_schemas, list_tables_in_schema, get_table_columns, validate_query). */
   IBMI_ENABLE_DEFAULT_TOOLS: z
     .string()
@@ -1036,7 +1029,6 @@ export const config = {
     .map((ts) => ts.trim())
     .filter(Boolean) as string[] | undefined,
   ibmi_enableExecuteSql: env.IBMI_ENABLE_EXECUTE_SQL,
-  ibmi_executeSqlReadonly: env.IBMI_EXECUTE_SQL_READONLY,
   ibmi_enableDefaultTools: env.IBMI_ENABLE_DEFAULT_TOOLS,
 
   /** Rate limiting configuration for HTTP transport. From `MCP_RATE_LIMIT_*` environment variables. */

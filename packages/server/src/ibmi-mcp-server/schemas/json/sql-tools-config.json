@@ -303,16 +303,12 @@
             "description": "Security configuration for tool execution",
             "type": "object",
             "properties": {
-              "readOnly": {
-                "description": "Whether to restrict to read-only operations (default: true for safety)",
-                "type": "boolean"
-              },
               "maxQueryLength": {
                 "description": "Maximum SQL query length in characters (default: 10000)",
                 "type": "number"
               },
               "forbiddenKeywords": {
-                "description": "Additional forbidden SQL keywords beyond the default list",
+                "description": "SQL keywords the statement must not contain",
                 "type": "array",
                 "items": {
                   "type": "string"

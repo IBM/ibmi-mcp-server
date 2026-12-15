@@ -127,6 +127,83 @@ describe("ToolProcessor", () => {
     });
   });
 
+  describe("MCP hints follow the source being basic-query-only", () => {
+    const HINTS_YAML = `
+sources:
+  ibmi-system:
+    host: localhost
+    user: tester
+    password: not-a-real-password
+  ibmi-admin:
+    host: localhost
+    user: tester
+    password: not-a-real-password
+    basic-query-only: false
+
+tools:
+  reads_rows:
+    source: ibmi-system
+    description: "On a basic-query-only source"
+    statement: "SELECT 1 FROM SYSIBM.SYSDUMMY1"
+  calls_service:
+    source: ibmi-admin
+    description: "On a source without basic-query-only"
+    statement: "SELECT * FROM TABLE(QSYS2.ACTIVE_JOB_INFO()) X"
+  claims_read_only:
+    source: ibmi-admin
+    description: "Says it only reads; nothing enforces that"
+    statement: "SELECT * FROM TABLE(QSYS2.OBJECT_STATISTICS('QSYS', '*LIB')) X"
+    annotations:
+      readOnlyHint: true
+`;
+
+    async function annotations() {
+      const filePath = join(tmpRoot, "hints.yaml");
+      writeFileSync(filePath, HINTS_YAML);
+      config.toolsYamlPath = filePath;
+      config.selectedToolsets = undefined;
+      config.yamlAutoReload = false;
+      const processor = new ToolProcessor();
+      await processor.initialize();
+      return Object.fromEntries(
+        processor
+          .getToolConfigurations()
+          .map((tool) => [tool.name, tool.annotations]),
+      );
+    }
+
+    it("derives readOnlyHint, destructiveHint and openWorldHint from the source", async () => {
+      const hints = await annotations();
+
+      expect(hints["reads_rows"]).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+      expect(hints["calls_service"]).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: true,
+      });
+    });
+
+    it("keeps a hint the YAML sets, and warns once that the connection does not enforce it", async () => {
+      const { logger } =
+        await import("../../../../src/utils/internal/logger.js");
+      const warning = vi.spyOn(logger, "warning");
+
+      const hints = await annotations();
+
+      expect(hints["claims_read_only"]?.readOnlyHint).toBe(true);
+      const unenforced = warning.mock.calls.filter((call) =>
+        String(call[1]).startsWith("Tools on basic-query-only: false sources"),
+      );
+      expect(unenforced.map((call) => call[1])).toEqual([
+        "Tools on basic-query-only: false sources claim readOnlyHint: true, which the connection does not enforce: claims_read_only",
+      ]);
+    });
+  });
+
   describe("file watching", () => {
     /** How long to wait to be sure no (further) reload is coming. */
     const SETTLED_MS = 1000;

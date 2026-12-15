@@ -78,7 +78,7 @@ describe("query router service executor", () => {
 
     await expect(
       executeQuery("DELETE FROM T", [], ctx, {
-        securityConfig: { readOnly: true },
+        securityConfig: { forbiddenKeywords: ["DELETE"] },
       }),
     ).rejects.toMatchObject({ code: JsonRpcErrorCode.ValidationError });
     expect(executor.executeQuery).not.toHaveBeenCalled();

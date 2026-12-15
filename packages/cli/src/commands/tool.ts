@@ -285,23 +285,18 @@ async function executeTool(
       processedSql = statement;
     }
 
-    // Enforce read-only: tool security config + system readOnly override
-    const effectiveReadOnly =
-      (tool.security?.readOnly ?? true) || resolved.config.readOnly;
-
-    if (effectiveReadOnly) {
-      const { SqlSecurityValidator } =
-        await import("@ibm/ibmi-mcp-server/services");
-      SqlSecurityValidator.validateQuery(
-        processedSql,
-        {
-          readOnly: true,
-          maxQueryLength: tool.security?.maxQueryLength,
-          forbiddenKeywords: tool.security?.forbiddenKeywords,
-        },
-        ctx,
-      );
-    }
+    // The tool's extra checks (length, forbidden keywords). What the
+    // statement may do is decided by the connection (basic-query-only).
+    const { SqlSecurityValidator } =
+      await import("@ibm/ibmi-mcp-server/services");
+    SqlSecurityValidator.validateQuery(
+      processedSql,
+      {
+        maxQueryLength: tool.security?.maxQueryLength,
+        forbiddenKeywords: tool.security?.forbiddenKeywords,
+      },
+      ctx,
+    );
 
     // Execute the query, honoring YAML-declared fetch controls. When
     // fetchAllRows is set we paginate; rowsToFetch (if present) becomes

@@ -199,16 +199,12 @@ export const SourceConfigSchema = z
   .describe("Database connection configuration");
 
 /**
- * SQL tool security configuration schema
+ * SQL tool security configuration schema. Extra checks only: which
+ * statements may run is decided by the tool's source being
+ * basic-query-only (`sources.<name>.basic-query-only`).
  */
 export const SqlToolSecurityConfigSchema = z
   .strictObject({
-    readOnly: z
-      .boolean()
-      .optional()
-      .describe(
-        "Whether to restrict to read-only operations (default: true for safety)",
-      ),
     maxQueryLength: z
       .number()
       .optional()
@@ -216,9 +212,11 @@ export const SqlToolSecurityConfigSchema = z
     forbiddenKeywords: z
       .array(z.string())
       .optional()
-      .describe("Additional forbidden SQL keywords beyond the default list"),
+      .describe("SQL keywords the statement must not contain"),
   })
-  .describe("Security configuration for SQL tool execution");
+  .describe(
+    "Extra checks on the tool's SQL. Whether it may write is set on its source (basic-query-only).",
+  );
 
 /**
  * SQL tool configuration schema

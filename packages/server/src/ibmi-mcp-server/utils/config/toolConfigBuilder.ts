@@ -330,6 +330,7 @@ export class ToolConfigBuilder {
     config: SqlToolConfig,
     toolsets: string[],
     context: RequestContext,
+    { basicQueryOnly = true }: { basicQueryOnly?: boolean } = {},
   ): Promise<CachedToolConfig> {
     const buildContext = requestContextService.createRequestContext({
       parentRequestId: context.requestId,
@@ -363,7 +364,12 @@ export class ToolConfigBuilder {
           buildContext,
         );
 
-        const annotations = this.buildAnnotations(toolName, config, toolsets);
+        const annotations = this.buildAnnotations(
+          toolName,
+          config,
+          toolsets,
+          basicQueryOnly,
+        );
         const responseFormatter = this.getResponseFormatter(config);
 
         const toolConfig: CachedToolConfig = {
@@ -499,10 +505,16 @@ export class ToolConfigBuilder {
     return defaultResponseFormatter;
   }
 
+  /**
+   * @param basicQueryOnly - Whether the tool's source is basic-query-only:
+   *   the default of `readOnlyHint`, and the opposite of `destructiveHint`
+   *   and `openWorldHint`. A hint the YAML sets wins.
+   */
   private buildAnnotations(
     toolName: string,
     config: SqlToolConfig,
     toolsets: string[],
+    basicQueryOnly: boolean,
   ): ToolAnnotations {
     const annotationInput: ToolAnnotations = {
       ...(config.annotations ?? {}),
@@ -541,13 +553,12 @@ export class ToolConfigBuilder {
       domain: annotationInput.domain ?? config.domain,
       category: annotationInput.category ?? config.category,
       readOnlyHint:
-        annotationInput.readOnlyHint ??
-        legacyReadOnly ??
-        config.security?.readOnly ??
-        true,
-      openWorldHint: annotationInput.openWorldHint ?? legacyOpenWorld,
+        annotationInput.readOnlyHint ?? legacyReadOnly ?? basicQueryOnly,
+      openWorldHint:
+        annotationInput.openWorldHint ?? legacyOpenWorld ?? !basicQueryOnly,
       idempotentHint: annotationInput.idempotentHint ?? legacyIdempotent,
-      destructiveHint: annotationInput.destructiveHint ?? legacyDestructive,
+      destructiveHint:
+        annotationInput.destructiveHint ?? legacyDestructive ?? !basicQueryOnly,
       toolsets,
     };
 

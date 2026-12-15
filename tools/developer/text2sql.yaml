@@ -48,8 +48,6 @@ tools:
         default: 10
         min: 1
         max: 100
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -94,8 +92,6 @@ tools:
         type: string
         description: "Table name to get statistics for"
         required: true
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true

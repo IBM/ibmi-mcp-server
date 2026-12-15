@@ -22,10 +22,7 @@ import {
   logOperationStart,
   logOperationSuccess,
 } from "../../utils/internal/logging-helpers.js";
-import {
-  executeQuery,
-  executeQueryWithPagination,
-} from "../services/queryRouter.js";
+import { executeQueryWithPagination } from "../services/queryRouter.js";
 import { defineTool } from "../../mcp-server/tools/utils/tool-factory.js";
 import type { SdkContext } from "../../mcp-server/tools/utils/types.js";
 import { config } from "../../config/index.js";
@@ -35,8 +32,16 @@ import { config } from "../../config/index.js";
 // =============================================================================
 
 const TOOL_NAME = "execute_sql";
-const TOOL_DESCRIPTION =
-  "Executes a SELECT query on the IBM i database and returns the results. Use this after validating your query with validate_query.";
+
+/**
+ * The tool's description, which says what the built-in pool lets it run.
+ * @param basicQueryOnly - Whether the built-in pool is basic-query-only
+ */
+export function executeSqlDescription(basicQueryOnly: boolean): string {
+  return basicQueryOnly
+    ? "Executes a SQL query on the IBM i database and returns the results. The connection is basic-query-only: only SELECT or WITH over tables and views, with unqualified built-in functions, is allowed, and the server refuses anything else."
+    : "Executes a SQL statement on the IBM i database and returns the results. The connection is not basic-query-only, so statements can change data: by default the driver allows only SELECT and CALL (access=read call), but a called procedure can still write.";
+}
 
 /**
  * Configuration for the execute SQL tool
@@ -45,15 +50,14 @@ export interface ExecuteSqlToolConfig {
   enabled: boolean;
   description?: string;
   security?: {
-    readOnly?: boolean;
     maxQueryLength?: number;
   };
 }
 
 /**
  * Default tool configuration
- * Readonly mode is controlled by IBMI_EXECUTE_SQL_READONLY environment variable (defaults to true)
- * This ensures write operations are opt-in for security
+ * What a statement may do is decided by the built-in pool's connection:
+ * basic-query-only unless IBMI_BASIC_QUERY_ONLY=false.
  *
  * Enabled when:
  * - IBMI_ENABLE_EXECUTE_SQL=true (explicit override), OR
@@ -62,7 +66,6 @@ export interface ExecuteSqlToolConfig {
 let toolConfig: ExecuteSqlToolConfig = {
   enabled: config.ibmi_enableExecuteSql || config.ibmi_enableDefaultTools,
   security: {
-    readOnly: config.ibmi_executeSqlReadonly,
     maxQueryLength: 10000,
   },
 };
@@ -96,7 +99,6 @@ export function configureExecuteSqlTool(
 
   logOperationSuccess(context, "Execute SQL tool configuration updated", {
     enabled: toolConfig.enabled,
-    readOnly: toolConfig.security?.readOnly,
     maxQueryLength: toolConfig.security?.maxQueryLength,
   });
 }
@@ -182,8 +184,10 @@ type ExecuteSqlResponse = z.infer<typeof ExecuteSqlResponseSchema>;
 // =============================================================================
 
 /**
- * Validates SQL query against security restrictions
- * Delegates to centralized SqlSecurityValidator
+ * Checks the statement's length against the tool's limit. Which statements
+ * may run at all is decided by the built-in pool's connection: on a
+ * basic-query-only connection, mapepire-server refuses anything but a basic
+ * query.
  * @param sql - SQL query to validate
  * @param appContext - Request context for logging
  * @throws McpError if query violates security restrictions
@@ -192,101 +196,10 @@ function validateSqlSecurity(sql: string, appContext: RequestContext): void {
   const config = getExecuteSqlConfig();
 
   const securityConfig = {
-    readOnly: config.security?.readOnly ?? true,
     maxQueryLength: config.security?.maxQueryLength ?? 10000,
   };
 
-  // Use centralized validator
   SqlSecurityValidator.validateQuery(sql, securityConfig, appContext);
-}
-
-/**
- * Validate SQL query using IBM i PARSE_STATEMENT
- * Verifies statement type matches readOnly configuration
- * Uses IBM i's native SQL parser for authoritative statement type detection
- *
- * @param sql - SQL query to validate (should be pre-sanitized without trailing semicolons)
- * @param readOnly - Whether readonly mode is enabled
- * @param appContext - Request context for logging
- * @throws {McpError} If validation fails (syntax error, non-query in readonly mode, or execution failure)
- *
- * @see https://www.ibm.com/docs/en/i/7.5?topic=services-parse-statement-table-function
- */
-async function validateWithParseStatement(
-  sql: string,
-  readOnly: boolean,
-  appContext: RequestContext,
-): Promise<void> {
-  // Build PARSE_STATEMENT query with named parameters
-  const parseQuery = `
-    SELECT DISTINCT SQL_STATEMENT_TYPE
-    FROM TABLE(QSYS2.PARSE_STATEMENT(
-      SQL_STATEMENT => ?,
-      NAMING => '*SQL',
-      DECIMAL_POINT => '*PERIOD',
-      SQL_STRING_DELIMITER => '*APOSTSQL'
-    )) AS P
-  `.trim();
-
-  try {
-    // Execute PARSE_STATEMENT through the query router
-    const result = await executeQuery(parseQuery, [sql], appContext);
-
-    // Empty result = syntax error (PARSE_STATEMENT returns no rows on parse failure)
-    if (!result.data || result.data.length === 0) {
-      throw new McpError(
-        JsonRpcErrorCode.ValidationError,
-        "SQL syntax error: Query could not be parsed by IBM i",
-        {
-          query: sql.substring(0, 100) + (sql.length > 100 ? "..." : ""),
-          validationMethod: "parse_statement",
-        },
-      );
-    }
-
-    // Extract statement type from first row
-    const firstRow = result.data[0] as { SQL_STATEMENT_TYPE?: string };
-    const statementType = (firstRow.SQL_STATEMENT_TYPE || "").toUpperCase();
-
-    // Validate statement type against readOnly mode
-    if (readOnly && statementType !== "QUERY") {
-      throw new McpError(
-        JsonRpcErrorCode.ValidationError,
-        `Non-query statement '${statementType}' not allowed in read-only mode`,
-        {
-          query: sql.substring(0, 100) + (sql.length > 100 ? "..." : ""),
-          sqlStatementType: statementType,
-          readOnly: true,
-          validationMethod: "parse_statement",
-        },
-      );
-    }
-
-    logger.debug(
-      {
-        ...appContext,
-        sqlStatementType: statementType,
-        readOnly,
-      },
-      "PARSE_STATEMENT validation passed",
-    );
-  } catch (error) {
-    // Re-throw McpError as-is
-    if (error instanceof McpError) {
-      throw error;
-    }
-
-    // Fail closed on unexpected errors
-    throw new McpError(
-      JsonRpcErrorCode.ValidationError,
-      "SQL validation failed: Unable to execute PARSE_STATEMENT",
-      {
-        query: sql.substring(0, 100) + (sql.length > 100 ? "..." : ""),
-        validationMethod: "parse_statement",
-        originalError: error instanceof Error ? error.message : String(error),
-      },
-    );
-  }
 }
 
 // =============================================================================
@@ -303,7 +216,7 @@ async function executeSqlLogic(
   _sdkContext: SdkContext,
 ): Promise<ExecuteSqlResponse> {
   // Sanitize SQL: Remove trailing semicolons (statement terminators)
-  // IBM i SQL execution and PARSE_STATEMENT expect pure SQL without terminators
+  // IBM i SQL execution expects pure SQL without terminators
   const sanitizedSql = params.sql.trim().replace(/;+\s*$/, "");
 
   logger.debug(
@@ -318,16 +231,8 @@ async function executeSqlLogic(
   const startTime = Date.now();
 
   try {
-    // Validate security restrictions (AST/Regex - Layer 1)
+    // Length limit. What the statement may do is up to the connection.
     validateSqlSecurity(sanitizedSql, appContext);
-
-    // Validate with PARSE_STATEMENT (IBM i native validation - Layer 2)
-    const config = getExecuteSqlConfig();
-    await validateWithParseStatement(
-      sanitizedSql,
-      config.security?.readOnly ?? true,
-      appContext,
-    );
 
     // Execute the query with sanitized SQL. Fetch size and the overall
     // row cap are controlled by IBMI_PAGINATION_* env vars at the
@@ -477,15 +382,18 @@ const executeSqlResponseFormatter = (
 export const executeSqlTool = defineTool({
   name: TOOL_NAME,
   title: "Execute SQL",
-  description: toolConfig.description || TOOL_DESCRIPTION,
+  description:
+    toolConfig.description || executeSqlDescription(config.basicQueryOnly),
   inputSchema: ExecuteSqlInputSchema,
   outputSchema: ExecuteSqlResponseSchema,
   logic: executeSqlLogic,
   responseFormatter: executeSqlResponseFormatter,
   annotations: {
-    readOnlyHint: toolConfig.security?.readOnly ?? true, // Default to true for safety
-    destructiveHint: !(toolConfig.security?.readOnly ?? true), // Destructive if not read-only
-    openWorldHint: !(toolConfig.security?.readOnly ?? true), // Open world if not read-only
+    // The built-in pool decides: basic-query-only refuses anything but a
+    // basic query; without it a statement can change data.
+    readOnlyHint: config.basicQueryOnly,
+    destructiveHint: !config.basicQueryOnly,
+    openWorldHint: !config.basicQueryOnly,
   },
   enabled: () =>
     toolConfig.enabled ||

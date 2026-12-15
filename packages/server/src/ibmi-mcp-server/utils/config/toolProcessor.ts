@@ -401,16 +401,37 @@ export class ToolProcessor {
     const configBuilder = ToolConfigBuilder.getInstance();
 
     const toolConfigs: CachedToolConfig[] = [];
+    const unenforcedReadOnlyHints: string[] = [];
 
     for (const processedTool of processedTools) {
+      const source = this.yamlConfig?.sources?.[processedTool.config.source];
+      // A tool's MCP hints follow whether its connection is basic-query-only.
+      const basicQueryOnly = source
+        ? SourceManager.sendsBasicQueryOnly(source)
+        : config.basicQueryOnly;
       const toolConfig = await configBuilder.buildToolConfig(
         processedTool.name,
         processedTool.config,
         processedTool.toolsets,
         context,
+        { basicQueryOnly },
       );
 
+      const claimsReadOnly =
+        processedTool.config.annotations?.readOnlyHint === true ||
+        processedTool.config.readOnlyHint === true;
+      if (!basicQueryOnly && claimsReadOnly) {
+        unenforcedReadOnlyHints.push(processedTool.name);
+      }
+
       toolConfigs.push(toolConfig);
+    }
+
+    if (unenforcedReadOnlyHints.length > 0) {
+      logger.warning(
+        { ...context, tools: unenforcedReadOnlyHints },
+        `Tools on basic-query-only: false sources claim readOnlyHint: true, which the connection does not enforce: ${unenforcedReadOnlyHints.join(", ")}`,
+      );
     }
 
     return toolConfigs;

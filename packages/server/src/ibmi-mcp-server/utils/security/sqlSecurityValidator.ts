@@ -1,6 +1,11 @@
 /**
- * @fileoverview SQL Security Validator for validating SQL queries against security policies
- * Uses vscode-db2i tokenizer for precise validation and regex patterns as fallback
+ * @fileoverview SQL Security Validator: a tool's maximum query length and
+ * forbidden keywords. Uses the vscode-db2i tokenizer, with regex patterns as
+ * fallback.
+ *
+ * These are extra checks. Which statements may run at all is decided by
+ * mapepire-server on basic-query-only connections (see
+ * services/basicQueryOnly.ts), not here.
  *
  * @module src/utils/security/sqlSecurityValidator
  */
@@ -9,7 +14,6 @@ import { logger } from "@/utils/internal/logger.js";
 import { RequestContext } from "@/utils/internal/requestContext.js";
 import { JsonRpcErrorCode, McpError } from "@/types-global/errors.js";
 import { SqlToolSecurityConfig } from "../../schemas/index.js";
-import { IbmiSqlParser } from "./ibmiSqlParser.js";
 import SQLTokeniser from "@/ibmi-mcp-server/utils/language/tokens.js";
 import { SqlSecurityValidatorFallback } from "./sqlSecurityValidatorFallback.js";
 
@@ -26,71 +30,7 @@ export interface SecurityValidationResult {
 }
 
 /**
- * Dangerous SQL operations that should be blocked in read-only mode
- */
-export const DANGEROUS_OPERATIONS = [
-  // Data manipulation
-  "INSERT",
-  "UPDATE",
-  "DELETE",
-  "MERGE",
-  "TRUNCATE",
-  // Schema operations
-  "DROP",
-  "CREATE",
-  "ALTER",
-  "RENAME",
-  // System operations
-  "CALL",
-  "EXEC",
-  "EXECUTE",
-  "SET",
-  "DECLARE",
-  // Security operations
-  "GRANT",
-  "REVOKE",
-  "DENY",
-  // Data transfer
-  "LOAD",
-  "IMPORT",
-  "EXPORT",
-  "BULK",
-  // System control
-  "SHUTDOWN",
-  "RESTART",
-  "KILL",
-  "STOP",
-  "START",
-  // Backup/restore
-  "BACKUP",
-  "RESTORE",
-  "DUMP",
-  // Locking
-  "LOCK",
-  "UNLOCK",
-  // Transaction control (in some contexts dangerous)
-  "COMMIT",
-  "ROLLBACK",
-  "SAVEPOINT",
-  // IBM i specific
-  "QCMDEXC",
-  "SQL_EXECUTE_IMMEDIATE",
-] as const;
-
-/**
- * Dangerous SQL patterns that should be detected
- */
-export const DANGEROUS_PATTERNS = [
-  // Multiple statement patterns (SQL injection via statement chaining)
-  /;\s*(DROP|DELETE|INSERT|UPDATE|CREATE|ALTER)/i,
-  // Union-based attacks (SQL injection via UNION with dangerous operations)
-  /\bUNION\s+(ALL\s+)?\s*\(\s*(DROP|DELETE|INSERT|UPDATE)/i,
-  // REPLACE statement (MySQL-specific write operation)
-  /\bREPLACE\s+INTO\b/i,
-] as const;
-
-/**
- * SQL Security Validator class for comprehensive SQL security validation
+ * SQL Security Validator: maximum query length and forbidden keywords
  * Uses token-based validation with vscode-db2i tokenizer as primary method
  */
 export class SqlSecurityValidator {
@@ -184,7 +124,6 @@ export class SqlSecurityValidator {
       {
         ...context,
         queryLength: query.length,
-        readOnly: securityConfig.readOnly,
         maxQueryLength: securityConfig.maxQueryLength,
       },
       "Starting SQL security validation",
@@ -193,13 +132,9 @@ export class SqlSecurityValidator {
     // 1. Check query length limit
     this.validateQueryLength(query, securityConfig);
 
-    // 2. Always validate forbidden keywords (regardless of read-only setting)
+    // 2. Validate forbidden keywords. Which statements may run at all is
+    // decided by mapepire-server on basic-query-only connections, not here.
     this.validateForbiddenKeywords(query, securityConfig, context);
-
-    // 3. If in read-only mode, perform comprehensive write operation validation
-    if (securityConfig.readOnly !== false) {
-      this.validateReadOnlyRestrictions(query, context);
-    }
 
     logger.debug(
       {
@@ -301,70 +236,5 @@ export class SqlSecurityValidator {
         );
       }
     }
-  }
-
-  /**
-   * Validate read-only restrictions using IBM i parser with regex fallback
-   * @param query - SQL query to validate
-   * @param context - Request context for logging
-   * @private
-   */
-  private static validateReadOnlyRestrictions(
-    query: string,
-    context: RequestContext,
-  ): void {
-    // Try IBM i parser first (understands IBM i syntax and uses vscode-db2i)
-    const ibmiResult = IbmiSqlParser.parseQuery(query, context);
-
-    if (ibmiResult.success) {
-      // If IBM i parser successfully validated, use its results
-      if (!ibmiResult.isReadOnly) {
-        this.throwValidationError(
-          `Write operations detected: ${ibmiResult.violations.join(", ")}`,
-          ibmiResult.violations,
-          {
-            readOnly: true,
-            validatedBy: "ibmi-vscode",
-          },
-          query,
-        );
-      }
-
-      logger.debug(
-        {
-          ...context,
-          validatedBy: "ibmi-vscode",
-          statementTypes: ibmiResult.statementTypes,
-        },
-        "Read-only validation passed using IBM i vscode parser",
-      );
-
-      return; // Success - skip regex fallback
-    }
-
-    // Fall back to regex validation
-    logger.debug(
-      { ...context },
-      "Falling back to regex validation for read-only check",
-    );
-
-    const regexResult = SqlSecurityValidatorFallback.validateReadOnly(
-      query,
-      context,
-    );
-
-    if (!regexResult.isValid) {
-      this.throwValidationError(
-        `Write operations detected: ${regexResult.violations.join(", ")}`,
-        regexResult.violations,
-        { readOnly: true, validatedBy: "regex-fallback" },
-        query,
-      );
-    }
-
-    logger.debug(
-      { ...context, validatedBy: "regex-fallback" },
-      "Read-only validation passed via regex fallback",
-    );
   }
 }

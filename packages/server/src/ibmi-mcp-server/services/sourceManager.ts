@@ -49,6 +49,21 @@ export class SourceManager extends BaseConnectionPool<string> {
     return sourceConfig[BASIC_QUERY_ONLY_SOURCE_KEY] ?? config.basicQueryOnly;
   }
 
+  /**
+   * Whether a source's connections end up basic-query-only: it asks for the
+   * mode, or its JDBC options (YAML `jdbc-options`, then `DB2i_JDBC_OPTIONS`)
+   * send `access=read only` anyway.
+   */
+  static sendsBasicQueryOnly(sourceConfig: SourceConfig): boolean {
+    return (
+      SourceManager.isBasicQueryOnly(sourceConfig) ||
+      requestsBasicQueryOnly({
+        ...((sourceConfig["jdbc-options"] as JDBCOptions | undefined) ?? {}),
+        ...(config.db2iJdbcOptions ?? {}),
+      })
+    );
+  }
+
   protected override poolOwner(sourceName: string): string {
     return `source '${sourceName}'`;
   }

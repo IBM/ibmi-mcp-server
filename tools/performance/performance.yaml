@@ -129,7 +129,6 @@ tools:
   #   statement: |
   #     :sql
   #   security:
-  #     readOnly: true
   #     maxQueryLength: 15000
   #     forbiddenKeywords: ["TRUNCATE", "FORMAT", "DELETE", "UPDATE", "DROP"]
 

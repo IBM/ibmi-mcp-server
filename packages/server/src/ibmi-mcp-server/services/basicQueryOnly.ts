@@ -215,6 +215,37 @@ export function removedSettingProblem(
 }
 
 /**
+ * The load errors for YAML tool settings removed in
+ * {@link BASIC_QUERY_ONLY_RELEASE}, read from the YAML document before it is
+ * validated (so they are reported instead of an "unrecognized key"). A tool
+ * that set `security.readOnly`, to any value, stops the file from loading.
+ *
+ * @param document - The parsed YAML document
+ */
+export function removedToolSettingProblems(document: unknown): string[] {
+  const tools = (document as { tools?: unknown } | null)?.tools;
+  if (!tools || typeof tools !== "object") {
+    return [];
+  }
+  const problems: string[] = [];
+  for (const [name, tool] of Object.entries(tools as Record<string, unknown>)) {
+    const security = (tool as { security?: unknown } | null)?.security;
+    if (
+      security &&
+      typeof security === "object" &&
+      Object.prototype.hasOwnProperty.call(security, "readOnly")
+    ) {
+      const source = (tool as { source?: unknown }).source;
+      const sourceName = typeof source === "string" ? source : "<source>";
+      problems.push(
+        `tools.${name}.security.readOnly was removed in ${BASIC_QUERY_ONLY_RELEASE}: basic-query-only is now set on the source (sources.${sourceName}.${BASIC_QUERY_ONLY_SOURCE_KEY}, default true). See ${MIGRATION_GUIDE_URL}`,
+      );
+    }
+  }
+  return problems;
+}
+
+/**
  * The startup error for a `DB2i_JDBC_OPTIONS` that `IBMI_BUILTIN_FULL_ACCESS_TOOLS`
  * cannot work with, or `undefined`. The full-access built-in pool exists to
  * run without basic-query-only; `access=read only` would make it
@@ -232,6 +263,34 @@ export function builtinFullAccessProblem(
     return undefined;
   }
   return `${BUILTIN_FULL_ACCESS_TOOLS_ENV}=true runs validate_query, generate_sql and get_related_objects on a connection without basic-query-only, but DB2i_JDBC_OPTIONS sets access=${ACCESS_READ_ONLY}. Remove access from DB2i_JDBC_OPTIONS, or turn ${BUILTIN_FULL_ACCESS_TOOLS_ENV} off.`;
+}
+
+/**
+ * What stops the server from starting, for the basic-query-only settings:
+ * a removed setting, a `DB2i_JDBC_OPTIONS` `access` that conflicts with
+ * `IBMI_BASIC_QUERY_ONLY`, or one that `IBMI_BUILTIN_FULL_ACCESS_TOOLS`
+ * cannot work with. `undefined` when there is nothing.
+ *
+ * @param jdbcOptions - The parsed `DB2i_JDBC_OPTIONS`
+ */
+export function basicQueryOnlyStartupProblem(
+  jdbcOptions: JDBCOptions | undefined,
+  env: Env = process.env,
+): string | undefined {
+  const removed = removedSettingProblem(env);
+  if (removed) {
+    return removed;
+  }
+  try {
+    applyBuiltinBasicQueryOnly(
+      jdbcOptions,
+      resolveServerBasicQueryOnly(env),
+      "the built-in pool (DB2i_JDBC_OPTIONS)",
+    );
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  return builtinFullAccessProblem(jdbcOptions, env);
 }
 
 // ---------------------------------------------------------------------------
