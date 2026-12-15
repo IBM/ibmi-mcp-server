@@ -16,6 +16,13 @@ const { mockConnectSSH2, mockWithConfig, MockPool, mockPoolInstance } =
       init: vi.fn().mockResolvedValue(undefined),
       end: vi.fn().mockResolvedValue(undefined),
       query: vi.fn(),
+      // Sources are basic-query-only and check the server version.
+      jobs: [
+        {
+          getStatus: () => "ready",
+          getVersion: async () => ({ success: true, version: "2.6.0" }),
+        },
+      ],
     };
     return {
       mockConnectSSH2: vi.fn(),
@@ -46,6 +53,7 @@ import "../../../src/utils/index.js";
 import { SourceManager } from "../../../src/ibmi-mcp-server/services/sourceManager.js";
 import { SourceConfigSchema } from "../../../src/ibmi-mcp-server/schemas/config.js";
 import type { RequestContext } from "../../../src/utils/internal/requestContext.js";
+import { mapepireVersionGate } from "../../../src/ibmi-mcp-server/services/basicQueryOnly.js";
 
 class TestSourceManager extends SourceManager {
   getPoolsMap() {
@@ -77,6 +85,7 @@ describe("per-source SSH", () => {
     for (const k of Object.keys(process.env)) {
       if (k.startsWith("DB2i_")) delete process.env[k];
     }
+    mapepireVersionGate.reset();
     dir = mkdtempSync(path.join(tmpdir(), "source-ssh-"));
     keyA = path.join(dir, "id_a");
     keyB = path.join(dir, "id_b");
@@ -94,6 +103,10 @@ describe("per-source SSH", () => {
       close: vi.fn().mockResolvedValue(undefined),
       getStatus: vi.fn(() => "ready"),
       query: vi.fn(),
+      // Sources are basic-query-only and check the server version.
+      getVersion: vi
+        .fn()
+        .mockResolvedValue({ success: true, version: "2.6.0" }),
     }));
     sm = new TestSourceManager();
   });
@@ -146,6 +159,39 @@ describe("per-source SSH", () => {
     expect(first).not.toHaveProperty("password");
     expect(second).not.toHaveProperty("password");
     expect(MockPool).not.toHaveBeenCalled();
+  });
+
+  it("sends access=read only over SSH and checks the server version", async () => {
+    await sm.registerSource("dev", {
+      host: "dev.example.com",
+      user: "DEVUSER",
+      "ssh-key": keyA,
+      "jdbc-options": { naming: "system" },
+    });
+
+    await sm.connect("dev", ctx);
+
+    expect(mockWithConfig).toHaveBeenCalledTimes(1);
+    const [, jdbcOptions] = mockWithConfig.mock.calls[0]!;
+    expect(jdbcOptions).toEqual({ naming: "system", access: "read only" });
+    const job = mockWithConfig.mock.results[0]!.value as {
+      getVersion: ReturnType<typeof vi.fn>;
+    };
+    expect(job.getVersion).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no access over SSH for a source with basic-query-only: false", async () => {
+    await sm.registerSource("admin", {
+      host: "admin.example.com",
+      user: "ADMUSER",
+      "ssh-key": keyA,
+      "basic-query-only": false,
+    });
+
+    await sm.connect("admin", ctx);
+
+    const [, jdbcOptions] = mockWithConfig.mock.calls[0]!;
+    expect(jdbcOptions).toBeUndefined();
   });
 
   it("keeps a password-only source on the Mapepire daemon next to an SSH source", async () => {

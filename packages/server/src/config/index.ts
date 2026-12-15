@@ -19,6 +19,10 @@ import {
   DEFAULT_MAPEPIRE_PORT,
   MapepirePortEnvSchema,
 } from "@/ibmi-mcp-server/schemas/common.js";
+import {
+  resolveBuiltinFullAccessTools,
+  resolveServerBasicQueryOnly,
+} from "@/ibmi-mcp-server/services/basicQueryOnly.js";
 
 export { DEFAULT_MAPEPIRE_PORT };
 // .env: the file named by MCP_SERVER_CONFIG, otherwise <cwd>/.env.
@@ -887,6 +891,25 @@ export const config = {
   get db2iJdbcOptions(): JDBCOptions | undefined {
     const rawJdbcOptions = process.env.DB2i_JDBC_OPTIONS;
     return rawJdbcOptions ? parseJdbcOptionsString(rawJdbcOptions) : undefined;
+  },
+
+  /**
+   * Whether connections ask mapepire-server for basic-query-only mode, unless
+   * a YAML source says otherwise. From `IBMI_BASIC_QUERY_ONLY`: on unless it
+   * is `false` or `0`. A getter, so the CLI can set it per system.
+   */
+  get basicQueryOnly(): boolean {
+    return resolveServerBasicQueryOnly(process.env);
+  },
+
+  /**
+   * Whether validate_query, generate_sql and get_related_objects run on a
+   * second built-in pool without basic-query-only while the built-in pool is
+   * basic-query-only. From `IBMI_BUILTIN_FULL_ACCESS_TOOLS`: off unless it is
+   * `true` or `1`. A getter, so the CLI can set it per system.
+   */
+  get builtinFullAccessTools(): boolean {
+    return resolveBuiltinFullAccessTools(process.env);
   },
 
   /**

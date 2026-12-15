@@ -34,6 +34,14 @@ import {
   sshSessionKey,
   type SSHCredentials,
 } from "./sshSession.js";
+import {
+  BASIC_QUERY_ONLY_ENV,
+  basicQueryOnlyEnforcedError,
+  isBasicQueryRefusal,
+  MapepireVersionError,
+  mapepireVersionGate,
+  requestsBasicQueryOnly,
+} from "./basicQueryOnly.js";
 
 type MapepirePool = InstanceType<typeof Pool>;
 type MapepireJob = ReturnType<MapepirePool["getJob"]>;
@@ -273,6 +281,24 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
   }
 
   /**
+   * Which pool, in the basic-query-only errors an operator reads (for
+   * example `source 'ibmi-system'`).
+   * @param poolId - Pool identifier
+   */
+  protected poolOwner(poolId: TId): string {
+    return `pool '${this.describePool(poolId)}'`;
+  }
+
+  /**
+   * What to change when the IBM i only accepts basic-query-only connections
+   * and this pool does not ask for the mode.
+   * @param _poolId - Pool identifier
+   */
+  protected basicQueryOnlyEnforcedRemedy(_poolId: TId): string {
+    return `Set ${BASIC_QUERY_ONLY_ENV}=true.`;
+  }
+
+  /**
    * mapepire-js keeps every Query it creates in a static list and only prunes
    * it when Query.cleanup() is called, which the library never does itself.
    * Call it after closing a query so a long-running server does not retain
@@ -375,6 +401,19 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     return failure;
   }
 
+  /**
+   * Remembers failures that depend on the access mode a pool asks for (a
+   * mapepire-server too old for basic-query-only, or an IBM i that only
+   * accepts basic-query-only connections). They are kept apart from
+   * {@link signOnKey}, so that they do not hold back a pool with the same
+   * credentials and the other access mode.
+   */
+  private static accessModeKey(poolConfig: PoolConnectionConfig): string {
+    return `${BaseConnectionPool.signOnKey(poolConfig)}:${
+      requestsBasicQueryOnly(poolConfig.jdbcOptions) ? "bqo" : "full"
+    }`;
+  }
+
   /** The failure with these credentials whose cool-down has not passed yet */
   private static recentInitFailure(signOnKey: string): InitFailure | undefined {
     const failure = BaseConnectionPool.initFailures.get(signOnKey);
@@ -430,6 +469,14 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
         inFlight: new Map(),
       };
       this.pools.set(poolId, poolState);
+    } else if (
+      !poolState.isInitialized &&
+      !poolState.initializing &&
+      !poolState.pool
+    ) {
+      // A closed pool opens again with the configuration it is given now
+      // (for example a changed IBMI_BASIC_QUERY_ONLY), not the one it had.
+      poolState.config = poolConfig;
     }
     const state = poolState;
     const signOnKey = BaseConnectionPool.signOnKey(state.config);
@@ -458,8 +505,13 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
       await signOn;
     }
 
-    // Fail fast while a recent failure with these credentials is remembered
-    const failure = BaseConnectionPool.recentInitFailure(signOnKey);
+    // Fail fast while a recent failure with these credentials (or with
+    // these credentials and this access mode) is remembered
+    const failure =
+      BaseConnectionPool.recentInitFailure(signOnKey) ??
+      BaseConnectionPool.recentInitFailure(
+        BaseConnectionPool.accessModeKey(state.config),
+      );
     if (failure) {
       throw this.initFailureError(poolId, failure);
     }
@@ -480,6 +532,49 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
       }),
     );
     return initializing;
+  }
+
+  /** `host:port` of the Mapepire server (or SSH host) a pool connects to. */
+  private mapepireTarget(poolConfig: PoolConnectionConfig): string {
+    return poolConfig.ssh
+      ? `${poolConfig.ssh.host}:${poolConfig.ssh.port}`
+      : `${poolConfig.host}:${poolConfig.port ?? DEFAULT_MAPEPIRE_PORT}`;
+  }
+
+  /**
+   * Fails closed when the pool asks for basic-query-only and its
+   * mapepire-server is too old to enforce it, or does not say which version
+   * it is.
+   * @throws {MapepireVersionError} When the check fails
+   */
+  private async requireBasicQueryOnlyServer(
+    poolId: TId,
+    poolConfig: PoolConnectionConfig,
+    pool: PoolLike,
+    context: RequestContext,
+  ): Promise<void> {
+    if (!requestsBasicQueryOnly(poolConfig.jdbcOptions)) {
+      return;
+    }
+    const target = this.mapepireTarget(poolConfig);
+    const outcome = await mapepireVersionGate.require(
+      target,
+      this.poolOwner(poolId),
+      async () => {
+        const job = jobsOf(pool)[0];
+        if (!job) {
+          throw new Error("The pool has no connection to ask");
+        }
+        const result = await job.getVersion();
+        return result?.version;
+      },
+    );
+    if (!outcome.cached) {
+      logger.info(
+        { ...context, mapepireServer: target, version: outcome.version },
+        `mapepire-server at ${target} is ${outcome.version} (basic-query-only supported)`,
+      );
+    }
   }
 
   /**
@@ -514,6 +609,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
           ...(poolState.config.jdbcOptions?.libraries?.length
             ? { libraries: poolState.config.jdbcOptions.libraries }
             : {}),
+          basicQueryOnly: requestsBasicQueryOnly(poolState.config.jdbcOptions),
         },
         `Initializing connection pool: ${this.describePool(poolId)}`,
       );
@@ -537,6 +633,12 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
         // target and key. No daemon, no certificate and nothing to size.
         pool = acquireSSHSession(ssh, jdbcOptions);
         await pool.init();
+        await this.requireBasicQueryOnlyServer(
+          poolId,
+          poolState.config,
+          pool,
+          context,
+        );
       } else {
         // Create daemon server configuration
         const server = await this.createDaemonServer(poolState.config, context);
@@ -555,6 +657,14 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
         const daemonPool = new Pool(poolOptions);
         pool = daemonPool;
         await daemonPool.init();
+        // Before the other connections open: a server too old for
+        // basic-query-only costs one connection.
+        await this.requireBasicQueryOnlyServer(
+          poolId,
+          poolState.config,
+          daemonPool,
+          context,
+        );
         if (startingSize > 1) {
           poolOptions.startingSize = startingSize - 1;
           await daemonPool.init();
@@ -571,9 +681,26 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
       poolState.healthStatus = "unhealthy";
       poolState.pool = null;
 
+      // A refusal here means the IBM i only accepts basic-query-only
+      // connections and this pool did not ask for one.
+      const reported =
+        isBasicQueryRefusal(error) &&
+        !requestsBasicQueryOnly(poolState.config.jdbcOptions)
+          ? basicQueryOnlyEnforcedError(
+              this.mapepireTarget(poolState.config),
+              this.poolOwner(poolId),
+              this.basicQueryOnlyEnforcedRemedy(poolId),
+            )
+          : error;
+      const accessModeFailure =
+        reported instanceof MapepireVersionError ||
+        (reported instanceof McpError &&
+          reported.details?.["basicQueryOnlyEnforced"] === true);
       const failure = BaseConnectionPool.rememberInitFailure(
-        BaseConnectionPool.signOnKey(poolState.config),
-        error,
+        accessModeFailure
+          ? BaseConnectionPool.accessModeKey(poolState.config)
+          : BaseConnectionPool.signOnKey(poolState.config),
+        reported,
       );
 
       logger.error(

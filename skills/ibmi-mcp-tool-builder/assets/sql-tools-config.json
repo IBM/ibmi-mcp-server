@@ -25,13 +25,20 @@
           },
           "password": {
             "description": "Database password for the Mapepire daemon. Required unless the source connects over SSH (ssh-key or DB2i_SSH_KEY).",
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "port": {
             "description": "Mapepire daemon port (default: 8076). Not used over SSH.",
             "type": "integer",
             "minimum": 1,
             "maximum": 65535
+          },
+          "basic-query-only": {
+            "description": "Whether this source's connections ask mapepire-server for basic-query-only mode, in which it refuses everything but SELECT / WITH over tables and views with unqualified built-in functions. Default: IBMI_BASIC_QUERY_ONLY (true). Set false only for a source whose tools need CALL, schema-qualified IBM i services or writes.",
+            "type": "boolean"
           },
           "ssh-key": {
             "description": "Path to an SSH private key. When set, the source connects to its host as its user over SSH instead of the Mapepire daemon, and no password is used. Overrides DB2i_SSH_KEY.",
@@ -79,7 +86,10 @@
             "additionalProperties": {}
           }
         },
-        "required": ["host", "user"],
+        "required": [
+          "host",
+          "user"
+        ],
         "additionalProperties": false,
         "description": "Database connection configuration"
       }
@@ -127,7 +137,13 @@
                 },
                 "type": {
                   "type": "string",
-                  "enum": ["string", "boolean", "integer", "float", "array"],
+                  "enum": [
+                    "string",
+                    "boolean",
+                    "integer",
+                    "float",
+                    "array"
+                  ],
                   "description": "Parameter data type for validation"
                 },
                 "description": {
@@ -162,7 +178,12 @@
                 "itemType": {
                   "description": "Array item type (only for array parameters)",
                   "type": "string",
-                  "enum": ["string", "boolean", "integer", "float"]
+                  "enum": [
+                    "string",
+                    "boolean",
+                    "integer",
+                    "float"
+                  ]
                 },
                 "min": {
                   "description": "Minimum value for numeric types",
@@ -184,7 +205,11 @@
                   "description": "Valid values (enum validation)",
                   "type": "array",
                   "items": {
-                    "type": ["string", "number", "boolean"]
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
                   }
                 },
                 "pattern": {
@@ -192,7 +217,10 @@
                   "type": "string"
                 }
               },
-              "required": ["name", "type"],
+              "required": [
+                "name",
+                "type"
+              ],
               "additionalProperties": false,
               "description": "SQL tool parameter definition with validation constraints"
             }
@@ -216,7 +244,10 @@
           "responseFormat": {
             "description": "Response format (default: json)",
             "type": "string",
-            "enum": ["json", "markdown"]
+            "enum": [
+              "json",
+              "markdown"
+            ]
           },
           "annotations": {
             "description": "Optional annotations for MCP clients",
@@ -294,7 +325,12 @@
             "default": "markdown",
             "description": "Table formatting style for SQL results (default: markdown). Options: markdown (GitHub-style), ascii (plain text), grid (Unicode boxes), compact (minimal spacing)",
             "type": "string",
-            "enum": ["markdown", "ascii", "grid", "compact"]
+            "enum": [
+              "markdown",
+              "ascii",
+              "grid",
+              "compact"
+            ]
           },
           "maxDisplayRows": {
             "default": 100,
@@ -330,7 +366,11 @@
             "type": "boolean"
           }
         },
-        "required": ["source", "description", "statement"],
+        "required": [
+          "source",
+          "description",
+          "statement"
+        ],
         "additionalProperties": false,
         "description": "Individual SQL tool definition in YAML configuration"
       }
@@ -371,7 +411,9 @@
             "additionalProperties": {}
           }
         },
-        "required": ["tools"],
+        "required": [
+          "tools"
+        ],
         "additionalProperties": false,
         "description": "Toolset definition for grouping related tools"
       }

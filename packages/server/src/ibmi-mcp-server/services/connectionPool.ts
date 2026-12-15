@@ -1,7 +1,16 @@
 /**
  * @fileoverview IBM i connection pool management using mapepire-js
- * This module provides a singleton connection pool for IBM i DB2 database operations.
- * Credentials are provided by the MCP client via environment variables.
+ * This module provides the built-in connection pools for IBM i DB2 database
+ * operations. Credentials are provided by the MCP client via environment
+ * variables.
+ *
+ * There are two built-in pools, with the same credentials:
+ * - the built-in pool, basic-query-only unless `IBMI_BASIC_QUERY_ONLY=false`
+ *   (then `access=read call` unless `DB2i_JDBC_OPTIONS` sets `access`);
+ * - the full-access built-in pool, never basic-query-only
+ *   (`access=read call` unless `DB2i_JDBC_OPTIONS` sets `access`), for the
+ *   built-in tools that basic-query-only refuses. It is opened on its first
+ *   statement only.
  *
  * @module src/services/mapepire/connectionPool
  */
@@ -20,17 +29,31 @@ import {
   PoolConnectionConfig,
 } from "./baseConnectionPool.js";
 import { mapepireCaPemFromEnv } from "../utils/mapepirePoolTls.js";
+import {
+  applyBuiltinBasicQueryOnly,
+  BUILTIN_FULL_ACCESS_TOOLS_ENV,
+} from "./basicQueryOnly.js";
 
-// Singleton identifier for the IBM i connection pool
+// Identifiers of the two built-in pools
 const IBM_I_POOL_ID = Symbol("ibmi-singleton-pool");
+const IBM_I_FULL_ACCESS_POOL_ID = Symbol("ibmi-full-access-pool");
+
+type BuiltinPoolId = typeof IBM_I_POOL_ID | typeof IBM_I_FULL_ACCESS_POOL_ID;
+
+/** Which built-in pool a statement runs on. */
+export interface BuiltinPoolOptions {
+  /**
+   * Run on the full-access built-in pool (never basic-query-only) instead of
+   * the built-in pool.
+   */
+  fullAccess?: boolean;
+}
 
 /**
  * IBM i connection pool manager with lazy initialization
  * Credentials are provided by MCP client via environment variables
  */
-export class IBMiConnectionPool extends BaseConnectionPool<
-  typeof IBM_I_POOL_ID
-> {
+export class IBMiConnectionPool extends BaseConnectionPool<BuiltinPoolId> {
   private static instance: IBMiConnectionPool | undefined;
 
   /** Size of the Mapepire pool, when set with {@link setPoolSize}. */
@@ -54,6 +77,53 @@ export class IBMiConnectionPool extends BaseConnectionPool<
     this.poolSize = size;
   }
 
+  protected override describePool(poolId: BuiltinPoolId): string {
+    return poolId === IBM_I_FULL_ACCESS_POOL_ID
+      ? "builtin-full-access"
+      : "builtin";
+  }
+
+  protected override poolOwner(poolId: BuiltinPoolId): string {
+    return poolId === IBM_I_FULL_ACCESS_POOL_ID
+      ? "the full-access built-in pool"
+      : "the built-in pool";
+  }
+
+  protected override basicQueryOnlyEnforcedRemedy(
+    poolId: BuiltinPoolId,
+  ): string {
+    return poolId === IBM_I_FULL_ACCESS_POOL_ID
+      ? `Turn ${BUILTIN_FULL_ACCESS_TOOLS_ENV} off: the tools it runs need a connection without basic-query-only.`
+      : "Set IBMI_BASIC_QUERY_ONLY=true.";
+  }
+
+  /**
+   * The JDBC options of a built-in pool: `DB2i_JDBC_OPTIONS`, with
+   * `access=read only` when it is basic-query-only, else `access=read call`
+   * unless `access` is set.
+   */
+  private static builtinJdbcOptions(
+    poolId: BuiltinPoolId,
+  ): Pick<PoolConnectionConfig, "jdbcOptions"> {
+    const fullAccess = poolId === IBM_I_FULL_ACCESS_POOL_ID;
+    const jdbcOptions = applyBuiltinBasicQueryOnly(
+      config.db2iJdbcOptions,
+      fullAccess ? false : config.basicQueryOnly,
+      fullAccess
+        ? "the full-access built-in pool (DB2i_JDBC_OPTIONS)"
+        : "the built-in pool (DB2i_JDBC_OPTIONS)",
+    );
+    return jdbcOptions ? { jdbcOptions } : {};
+  }
+
+  private static poolIdFor(options?: BuiltinPoolOptions): BuiltinPoolId {
+    // With basic-query-only off, the built-in pool already runs what the
+    // full-access pool would: one pool is enough.
+    return options?.fullAccess && config.basicQueryOnly
+      ? IBM_I_FULL_ACCESS_POOL_ID
+      : IBM_I_POOL_ID;
+  }
+
   /**
    * Get the singleton instance
    */
@@ -65,19 +135,21 @@ export class IBMiConnectionPool extends BaseConnectionPool<
   }
 
   /**
-   * Initialize the connection pool using credentials from config
-   * Called automatically on first query if not already initialized
+   * Initialize a built-in pool using credentials from config
+   * Called automatically on its first query if not already initialized
    */
-  private static async ensureInitialized(): Promise<void> {
+  private static async ensureInitialized(poolId: BuiltinPoolId): Promise<void> {
     const instance = this.getInstance();
-    const poolState = instance.pools.get(IBM_I_POOL_ID);
+    const poolState = instance.pools.get(poolId);
 
     if (poolState && poolState.isInitialized) {
       return;
     }
 
+    const label = instance.describePool(poolId);
     const context = requestContextService.createRequestContext({
       operation: "InitializeIBMiConnectionPool",
+      pool: label,
     });
 
     try {
@@ -90,15 +162,13 @@ export class IBMiConnectionPool extends BaseConnectionPool<
           "Initializing IBM i connection pool (SSH transport)",
         );
         await instance.initializePool(
-          IBM_I_POOL_ID,
+          poolId,
           {
             host: ssh.host,
             user: ssh.username,
             password: "",
             ssh,
-            ...(config.db2iJdbcOptions
-              ? { jdbcOptions: config.db2iJdbcOptions }
-              : {}),
+            ...this.builtinJdbcOptions(poolId),
           },
           context,
         );
@@ -149,13 +219,11 @@ export class IBMiConnectionPool extends BaseConnectionPool<
         ignoreUnauthorized,
         ...(ca ? { ca } : {}),
         ...this.poolSize,
-        ...(config.db2i.jdbcOptions
-          ? { jdbcOptions: config.db2i.jdbcOptions }
-          : {}),
+        ...this.builtinJdbcOptions(poolId),
       };
 
       // Initialize the pool using base class
-      await instance.initializePool(IBM_I_POOL_ID, poolConfig, context);
+      await instance.initializePool(poolId, poolConfig, context);
 
       logger.info(context, "IBM i connection pool initialized successfully");
     } catch (error) {
@@ -179,6 +247,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
     params?: BindingValue[],
     context?: RequestContext,
     fetchSize?: number,
+    options?: BuiltinPoolOptions,
   ): Promise<{
     data: unknown[];
     success: boolean;
@@ -193,10 +262,11 @@ export class IBMiConnectionPool extends BaseConnectionPool<
         operation: "ExecuteQueryWithPagination",
       });
 
-    await this.ensureInitialized();
+    const poolId = this.poolIdFor(options);
+    await this.ensureInitialized(poolId);
     const instance = this.getInstance();
     return instance.executeQueryWithPagination(
-      IBM_I_POOL_ID,
+      poolId,
       query,
       params,
       operationContext,
@@ -213,6 +283,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
     params?: BindingValue[],
     context?: RequestContext,
     rowsToFetch?: number,
+    options?: BuiltinPoolOptions,
   ): Promise<QueryResult<unknown>> {
     const operationContext =
       context ||
@@ -220,10 +291,11 @@ export class IBMiConnectionPool extends BaseConnectionPool<
         operation: "ExecuteQuery",
       });
 
-    await this.ensureInitialized();
+    const poolId = this.poolIdFor(options);
+    await this.ensureInitialized(poolId);
     const instance = this.getInstance();
     return instance.executeQuery(
-      IBM_I_POOL_ID,
+      poolId,
       query,
       params,
       operationContext,
@@ -233,7 +305,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
   }
 
   /**
-   * Close the connection pool gracefully
+   * Close the built-in pools gracefully
    */
   static async close(): Promise<void> {
     const context = requestContextService.createRequestContext({
@@ -241,12 +313,17 @@ export class IBMiConnectionPool extends BaseConnectionPool<
     });
 
     const instance = this.getInstance();
-    const poolState = instance.pools.get(IBM_I_POOL_ID);
-
-    if (poolState && poolState.pool) {
-      logger.info(context, "Closing IBM i connection pool");
-      await instance.closePool(IBM_I_POOL_ID, context);
-      logger.info(context, "IBM i connection pool closed successfully");
+    const poolIds: BuiltinPoolId[] = [IBM_I_POOL_ID, IBM_I_FULL_ACCESS_POOL_ID];
+    for (const poolId of poolIds) {
+      const poolState = instance.pools.get(poolId);
+      if (poolState && poolState.pool) {
+        logger.info(
+          context,
+          `Closing IBM i connection pool: ${instance.describePool(poolId)}`,
+        );
+        await instance.closePool(poolId, context);
+        logger.info(context, "IBM i connection pool closed successfully");
+      }
     }
   }
 }

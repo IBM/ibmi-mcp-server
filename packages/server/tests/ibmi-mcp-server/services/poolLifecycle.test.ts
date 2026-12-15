@@ -23,6 +23,7 @@ import {
   JsonRpcErrorCode,
   McpError,
 } from "../../../src/types-global/errors.js";
+import { mapepireVersionGate } from "../../../src/ibmi-mcp-server/services/basicQueryOnly.js";
 
 const { Pool, SQLJob } = mapepire;
 type Job = InstanceType<typeof SQLJob>;
@@ -165,6 +166,15 @@ beforeEach(() => {
   signOn.mockReset().mockResolvedValue(undefined);
   reply.mockReset().mockImplementation(defaultReply);
 
+  // Pools are basic-query-only by default and ask the server its version
+  // once they connect: answer like a mapepire-server that supports it.
+  mapepireVersionGate.reset();
+  vi.spyOn(SQLJob.prototype, "getVersion").mockResolvedValue({
+    id: "version",
+    success: true,
+    version: "2.6.0",
+    build_date: "",
+  } as never);
   vi.spyOn(SQLJob.prototype, "connect").mockImplementation(async function (
     this: Job,
   ) {

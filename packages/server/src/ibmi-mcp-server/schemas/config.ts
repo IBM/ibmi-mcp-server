@@ -97,6 +97,12 @@ export const SourceConfigSchema = z
     port: MapepirePortSchema.optional().describe(
       "Mapepire daemon port (default: 8076). Not used over SSH.",
     ),
+    "basic-query-only": z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this source's connections ask mapepire-server for basic-query-only mode, in which it refuses everything but SELECT / WITH over tables and views with unqualified built-in functions. Default: IBMI_BASIC_QUERY_ONLY (true). Set false only for a source whose tools need CALL, schema-qualified IBM i services or writes.",
+      ),
     "ssh-key": z
       .string()
       .min(1, "ssh-key cannot be empty")
