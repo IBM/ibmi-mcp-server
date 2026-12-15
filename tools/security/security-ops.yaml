@@ -11,6 +11,28 @@ sources:
     port: 8076
     ignore-unauthorized: false
 
+  # Tools that change the system, on their own source so that writes are
+  # explicit in configuration and logs.
+  ibmi-admin:
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    port: 8076
+    ignore-unauthorized: false
+    basic-query-only: false
+
+  # Tools that call schema-qualified IBM i services (table functions,
+  # procedures) are not basic queries, so mapepire-server refuses them on a
+  # basic-query-only connection. They run on this separate source instead.
+  # Their statements are fixed and every argument is a bound parameter.
+  ibmi-services:
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    port: 8076
+    ignore-unauthorized: false
+    basic-query-only: false
+
 tools:
   users_with_limited_capabilities:
     source: ibmi-system
@@ -40,7 +62,8 @@ tools:
       category: "user-management"
 
   repopulate_special_authority_detail:
-    source: ibmi-system
+    # REFRESH TABLE, a write: on its own source with basic-query-only: false.
+    source: ibmi-admin
     description: "Repopulate the special authority detail in the SYSTOOLS MQT"
     statement: |
       REFRESH TABLE systools.special_authority_data_mart
@@ -65,7 +88,8 @@ tools:
       category: "vulnerability-assessment"
 
   list_db_files_readable_by_any_user:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "List database files that any user can read"
     statement: |
       WITH libs (lib_name) AS (
@@ -92,7 +116,8 @@ tools:
       category: "vulnerability-assessment"
 
   list_db_files_writable_by_any_user:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "List files where any user can insert rows"
     statement: |
       WITH libs (lib_name) AS (
@@ -118,7 +143,8 @@ tools:
       category: "vulnerability-assessment"
 
   list_db_files_deletable_by_any_user:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "List all files where any user can delete rows"
     statement: |
       WITH libs (lib_name) AS (
@@ -144,7 +170,8 @@ tools:
       category: "vulnerability-assessment"
 
   list_db_files_updatable_by_any_user:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "List all files where any user can update rows"
     statement: |
       WITH libs (lib_name) AS (
@@ -170,7 +197,8 @@ tools:
       category: "vulnerability-assessment"
 
   list_db_files_exposed_to_trigger_attack:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "List files exposed to a trigger attack where any user can read and alter or manage the file"
     statement: |
       WITH libs (lib_name) AS (
@@ -231,7 +259,8 @@ tools:
       category: "vulnerability-assessment"
 
   check_command_audit_settings:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Check object audit settings for specified IBM i commands in QSYS library to verify if security logging is enabled"
     parameters:
       - name: command_names
@@ -266,7 +295,8 @@ tools:
       category: "remediation"
 
   execute_impersonation_lockdown:
-    source: ibmi-system
+    # runs CL commands through QSYS2.QCMDEXC, a write: on its own source with basic-query-only: false.
+    source: ibmi-admin
     description: "WRITE OPERATION: Execute GRTOBJAUT commands to lock down user profiles vulnerable to impersonation by setting *PUBLIC authority to *EXCLUDE. This modifies system security settings. Use with caution"
     statement: |
       SELECT qsys2.qcmdexc('QSYS/GRTOBJAUT OBJ(' CONCAT object_name CONCAT ') OBJTYPE(*USRPRF) USER(*PUBLIC) AUT(*EXCLUDE)') AS lockdown_result
@@ -285,7 +315,8 @@ tools:
       category: "remediation"
 
   list_files_exposed_to_rename_attack:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Identify database files vulnerable to rename attacks where *PUBLIC has DATA_EXECUTE & DATA_UPDATE on library plus OBJECT_MANAGEMENT & OBJECT_OPERATIONAL on file"
     statement: |
       WITH libs (lib_name) AS (
@@ -341,7 +372,8 @@ tools:
       category: "vulnerability-assessment"
 
   list_adopted_authority_programs_with_public_access:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_PRIVILEGES): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Identify programs using adopted authority (USRPRF=*OWNER) that are not secured with *PUBLIC *EXCLUDE or *AUTL, enabling privilege escalation attacks"
     statement: |
       WITH adopt_pgms(lib_name, pgm_name, obj_type) AS (

@@ -59,6 +59,49 @@ describe("the shipped tools/ directory", () => {
     );
   });
 
+  it("runs only the audited tools on sources without basic-query-only", async () => {
+    // The tools whose statements basic-query-only refuses (a schema-qualified
+    // IBM i service, a CALL, or a write). Every other shipped tool must stay
+    // on a basic-query-only source; adding one here is a decision.
+    const OPTED_OUT: Record<string, string> = {
+      find_least_recently_used_objects: "ibmi-services",
+      find_stale_objects: "ibmi-services",
+      find_dependent_objects: "ibmi-services",
+      find_dependent_objects_by_type: "ibmi-services",
+      get_table_statistics: "ibmi-services",
+      system_status: "ibmi-services",
+      system_activity: "ibmi-services",
+      memory_pools: "ibmi-services",
+      active_job_info: "ibmi-services",
+      analyze_library_list_security: "ibmi-services",
+      find_vulnerable_libraries: "ibmi-services",
+      check_library_security: "ibmi-services",
+      list_db_files_readable_by_any_user: "ibmi-services",
+      list_db_files_writable_by_any_user: "ibmi-services",
+      list_db_files_deletable_by_any_user: "ibmi-services",
+      list_db_files_updatable_by_any_user: "ibmi-services",
+      list_db_files_exposed_to_trigger_attack: "ibmi-services",
+      check_command_audit_settings: "ibmi-services",
+      list_files_exposed_to_rename_attack: "ibmi-services",
+      list_adopted_authority_programs_with_public_access: "ibmi-services",
+      describe_object: "ibmi-services",
+      repopulate_special_authority_detail: "ibmi-admin",
+      execute_impersonation_lockdown: "ibmi-admin",
+    };
+
+    const { config: merged } = await ToolConfigBuilder.fromPath(TOOLS_DIR);
+    const sources = merged.sources ?? {};
+    const optedOut = Object.fromEntries(
+      Object.entries(merged.tools ?? {})
+        .filter(
+          ([, tool]) => sources[tool.source]?.["basic-query-only"] === false,
+        )
+        .map(([name, tool]) => [name, tool.source]),
+    );
+
+    expect(optedOut).toEqual(OPTED_OUT);
+  });
+
   it("defines no tool with the name of a built-in tool", async () => {
     config.ibmi_enableDefaultTools = true;
     const builtinNames = getAllToolDefinitions().map((tool) => tool.name);

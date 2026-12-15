@@ -6,16 +6,30 @@ sources:
     port: 8076
     ignore-unauthorized: false
 
+  # Tools that call schema-qualified IBM i services (table functions,
+  # procedures) are not basic queries, so mapepire-server refuses them on a
+  # basic-query-only connection. They run on this separate source instead.
+  # Their statements are fixed and every argument is a bound parameter.
+  ibmi-services:
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    port: 8076
+    ignore-unauthorized: false
+    basic-query-only: false
+
 tools:
   system_status:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.SYSTEM_STATUS): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Overall system performance statistics with CPU, memory, and I/O metrics"
     parameters: []
     statement: |
       SELECT * FROM TABLE(QSYS2.SYSTEM_STATUS(RESET_STATISTICS=>'YES',DETAILED_INFO=>'ALL')) X
 
   system_activity:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.SYSTEM_ACTIVITY_INFO): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Current system activity information including active jobs and resource utilization"
     parameters: []
     statement: |
@@ -33,7 +47,8 @@ tools:
       AND REMOTE_ADDRESS != '127.0.0.1'
 
   memory_pools:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.MEMORY_POOL): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Information about memory pool sizes and thread utilization"
     parameters: []
     statement: |
@@ -105,7 +120,8 @@ tools:
                    cs_interval CLOB(1K) CCSID 1208 PATH 'lax $."interval"'))) a
 
   active_job_info:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.ACTIVE_JOB_INFO): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Find the top 10 consumers of CPU in the QUSRWRK and QSYSWRK subsystems"
     parameters:
       - name: limit
