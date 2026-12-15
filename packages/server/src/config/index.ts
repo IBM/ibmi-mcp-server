@@ -896,7 +896,7 @@ export const config = {
   },
 
   /**
-   * Whether validate_query, generate_sql and get_related_objects run on a
+   * Whether validate_query, describe_sql_object and get_related_objects run on a
    * second built-in pool without basic-query-only while the built-in pool is
    * basic-query-only. From `IBMI_BUILTIN_FULL_ACCESS_TOOLS`: off unless it is
    * `true` or `1`. A getter, so the CLI can set it per system.

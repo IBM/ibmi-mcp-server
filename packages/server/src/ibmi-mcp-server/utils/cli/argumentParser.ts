@@ -124,7 +124,7 @@ Environment Variables:
   IBMI_ENABLE_EXECUTE_SQL      Enable execute_sql tool (default: false)
   IBMI_BASIC_QUERY_ONLY        Ask mapepire-server for basic-query-only connections (default: true)
   IBMI_BUILTIN_FULL_ACCESS_TOOLS
-                               Run validate_query, generate_sql and get_related_objects
+                               Run validate_query, describe_sql_object and get_related_objects
                                on a connection without basic-query-only (default: false)
 
   See .env.example for complete environment variable reference.

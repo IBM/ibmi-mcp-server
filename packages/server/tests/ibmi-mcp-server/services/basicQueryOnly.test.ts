@@ -224,7 +224,7 @@ describe("builtinFullAccessProblem", () => {
         IBMI_BUILTIN_FULL_ACCESS_TOOLS: "true",
       }),
     ).toBe(
-      "IBMI_BUILTIN_FULL_ACCESS_TOOLS=true runs validate_query, generate_sql and get_related_objects on a connection without basic-query-only, but DB2i_JDBC_OPTIONS sets access=read only. Remove access from DB2i_JDBC_OPTIONS, or turn IBMI_BUILTIN_FULL_ACCESS_TOOLS off.",
+      "IBMI_BUILTIN_FULL_ACCESS_TOOLS=true runs validate_query, describe_sql_object and get_related_objects on a connection without basic-query-only, but DB2i_JDBC_OPTIONS sets access=read only. Remove access from DB2i_JDBC_OPTIONS, or turn IBMI_BUILTIN_FULL_ACCESS_TOOLS off.",
     );
   });
 

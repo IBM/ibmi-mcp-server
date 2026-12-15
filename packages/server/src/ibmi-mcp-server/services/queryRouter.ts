@@ -33,10 +33,14 @@ import { SqlSecurityValidator } from "../utils/security/sqlSecurityValidator.js"
 import { AuthenticatedPoolManager } from "./authenticatedPoolManager.js";
 import {
   basicQueryRefusalError,
+  BUILTIN_FULL_ACCESS_SOURCE,
   BUILTIN_SOURCE,
   isBasicQueryRefusal,
 } from "./basicQueryOnly.js";
-import { IBMiConnectionPool } from "./connectionPool.js";
+import {
+  IBMiConnectionPool,
+  type BuiltinPoolOptions,
+} from "./connectionPool.js";
 import { SourceManager } from "./sourceManager.js";
 
 /** `QueryRouteOptions`, and where the pools of the YAML sources are. */
@@ -69,13 +73,26 @@ export interface ServiceQueryExecutor {
     params?: BindingValue[],
     context?: RequestContext,
     rowsToFetch?: number,
+    options?: BuiltinPoolOptions,
   ): Promise<QueryResult<T>>;
   executeQueryWithPagination(
     query: string,
     params?: BindingValue[],
     context?: RequestContext,
     rowsToFetch?: number,
+    options?: BuiltinPoolOptions,
   ): Promise<PaginatedQueryResult>;
+}
+
+/**
+ * Which built-in pool a statement without a source runs on, as the last
+ * argument of a pool call: `undefined` for the built-in pool, so callers
+ * that never ask for the full-access pool keep their argument list.
+ */
+function builtinPool({
+  fullAccess,
+}: QueryRouteOptions): BuiltinPoolOptions | undefined {
+  return fullAccess ? { fullAccess: true } : undefined;
 }
 
 /** The service executor, when the `ibmi` CLI has set one. */
@@ -141,8 +158,13 @@ function validate(
 /**
  * The source a refusal names: the YAML source, or the built-in pool.
  */
-function refusingSource({ source }: QueryRouteOptions): string {
-  return source ?? BUILTIN_SOURCE;
+function refusingSource({ source, fullAccess }: QueryRouteOptions): string {
+  if (source !== undefined) {
+    return source;
+  }
+  return fullAccess && config.basicQueryOnly
+    ? BUILTIN_FULL_ACCESS_SOURCE
+    : BUILTIN_SOURCE;
 }
 
 /**
@@ -204,14 +226,14 @@ async function routeQuery<T>(
         query,
         params,
         context,
-        rowsToFetch,
+        ...given(rowsToFetch, builtinPool(options)),
       );
     }
     return IBMiConnectionPool.executeQuery(
       query,
       params,
       context,
-      ...given(rowsToFetch),
+      ...given(rowsToFetch, builtinPool(options)),
     ) as Promise<QueryResult<T>>;
   }
   const ibmiToken = authContext.getStore()?.authInfo.ibmiToken;
@@ -279,14 +301,14 @@ async function routeQueryWithPagination(
         query,
         params,
         context,
-        rowsToFetch,
+        ...given(rowsToFetch, builtinPool(options)),
       );
     }
     return IBMiConnectionPool.executeQueryWithPagination(
       query,
       params,
       context,
-      ...given(rowsToFetch),
+      ...given(rowsToFetch, builtinPool(options)),
     );
   }
   const ibmiToken = authContext.getStore()?.authInfo.ibmiToken;

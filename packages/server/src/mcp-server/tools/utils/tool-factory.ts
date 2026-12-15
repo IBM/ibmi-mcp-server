@@ -67,6 +67,7 @@ export const ToolDefinitionSchema = z.object({
     })
     .optional(),
   enabled: z.union([z.boolean(), z.function()]).optional(),
+  requiresFullAccess: z.boolean().optional(),
 });
 
 // =============================================================================

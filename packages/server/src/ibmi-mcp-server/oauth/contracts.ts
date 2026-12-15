@@ -941,6 +941,14 @@ export interface QueryRouteOptions {
   securityConfig?: SqlToolSecurityConfig;
   /** Rows per fetch: the one page of `executeQuery`, each page of the paginated form. */
   rowsToFetch?: number;
+  /**
+   * Run a built-in tool's statement on a connection without basic-query-only
+   * while the built-in connection is basic-query-only: the full-access
+   * built-in pool (`IBMI_BUILTIN_FULL_ACCESS_TOOLS`). Only for the built-in
+   * tools whose fixed statements basic-query-only refuses. Ignored with a
+   * `source`.
+   */
+  fullAccess?: boolean;
 }
 
 /** The part of the grant manager the query router calls. */

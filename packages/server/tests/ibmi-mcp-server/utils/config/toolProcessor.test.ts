@@ -125,6 +125,25 @@ describe("ToolProcessor", () => {
         "YAML tool 'list_schemas' has the same name as the built-in tool 'list_schemas'.",
       );
     });
+
+    it("lets a YAML tool take the name of a built-in that basic-query-only leaves out", async () => {
+      const filePath = join(tmpRoot, "validate.yaml");
+      writeFileSync(filePath, toolsYaml(["validate_query"]));
+      config.toolsYamlPath = filePath;
+      config.ibmi_enableDefaultTools = true;
+
+      // The built-in validate_query is not registered by default.
+      expect(await processedToolNames()).toEqual(["validate_query"]);
+
+      process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS = "true";
+      try {
+        await expect(processedToolNames()).rejects.toThrow(
+          "YAML tool 'validate_query' has the same name as the built-in tool 'validate_query'.",
+        );
+      } finally {
+        delete process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS;
+      }
+    });
   });
 
   describe("MCP hints follow the source being basic-query-only", () => {

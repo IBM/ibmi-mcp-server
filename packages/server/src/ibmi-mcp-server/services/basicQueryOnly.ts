@@ -262,7 +262,7 @@ export function builtinFullAccessProblem(
   ) {
     return undefined;
   }
-  return `${BUILTIN_FULL_ACCESS_TOOLS_ENV}=true runs validate_query, generate_sql and get_related_objects on a connection without basic-query-only, but DB2i_JDBC_OPTIONS sets access=${ACCESS_READ_ONLY}. Remove access from DB2i_JDBC_OPTIONS, or turn ${BUILTIN_FULL_ACCESS_TOOLS_ENV} off.`;
+  return `${BUILTIN_FULL_ACCESS_TOOLS_ENV}=true runs validate_query, describe_sql_object and get_related_objects on a connection without basic-query-only, but DB2i_JDBC_OPTIONS sets access=${ACCESS_READ_ONLY}. Remove access from DB2i_JDBC_OPTIONS, or turn ${BUILTIN_FULL_ACCESS_TOOLS_ENV} off.`;
 }
 
 /**
