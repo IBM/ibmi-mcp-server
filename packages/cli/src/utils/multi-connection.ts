@@ -11,6 +11,23 @@ import { resolvePassword } from "../config/credentials.js";
 import { createCliContext, type CommandResult } from "./command-helpers.js";
 import { systemTrustFiles } from "../config/trust-files.js";
 
+/** The `access` that `DB2i_JDBC_OPTIONS` sets in the shell, if any. */
+function shellAccess(): "all" | "read call" | "read only" | undefined {
+  for (const pair of (process.env.DB2i_JDBC_OPTIONS ?? "").split(";")) {
+    const eq = pair.indexOf("=");
+    if (eq > 0 && pair.slice(0, eq).trim().toLowerCase() === "access") {
+      const value = pair
+        .slice(eq + 1)
+        .trim()
+        .toLowerCase();
+      if (value === "all" || value === "read call" || value === "read only") {
+        return value;
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Result from a single system in a multi-system execution. */
 export interface MultiSystemResult {
   system: string;
@@ -73,10 +90,11 @@ export async function executeMultiSystem(
         "ignore-unauthorized": sys.config.ignoreUnauthorized,
         "basic-query-only": sys.config.basicQueryOnly,
         // Without basic-query-only the user means to write: access=all,
-        // unless DB2i_JDBC_OPTIONS sets access (it overrides this key).
+        // unless DB2i_JDBC_OPTIONS sets access (sources do not take it from
+        // there, so it is passed on here).
         ...(sys.config.basicQueryOnly
           ? {}
-          : { "jdbc-options": { access: "all" } }),
+          : { "jdbc-options": { access: shellAccess() ?? "all" } }),
         ...(trust.serverCertFile
           ? { "server-cert-file": trust.serverCertFile }
           : {}),

@@ -115,6 +115,27 @@ function asOptions(options: Record<string, unknown>): JDBCOptions | undefined {
 }
 
 /**
+ * `options` without `access`. `DB2i_JDBC_OPTIONS` is merged into every YAML
+ * source, but its `access` belongs to the built-in pools: a source's access
+ * comes from its own `basic-query-only` and `jdbc-options` only. Otherwise
+ * `access=all` (to let execute_sql write) would reach every source, and a
+ * source with `basic-query-only: true` could not load beside it.
+ */
+export function withoutAccess(
+  options: JDBCOptions | undefined,
+): JDBCOptions | undefined {
+  if (!options) {
+    return undefined;
+  }
+  const copy: Record<string, unknown> = { ...options };
+  const key = accessKey(copy);
+  if (key !== undefined) {
+    delete copy[key];
+  }
+  return asOptions(copy);
+}
+
+/**
  * Whether `options` send `access=read only`, which makes mapepire-server keep
  * the connection basic-query-only whatever this server's settings say.
  */
@@ -138,7 +159,7 @@ export function requestsBasicQueryOnly(
  * @param options - Merged JDBC options (YAML `jdbc-options` and `DB2i_JDBC_OPTIONS`)
  * @param basicQueryOnly - Whether the pool must be basic-query-only
  * @param owner - Where the options come from, for the error, e.g.
- *   `source 'ibmi-system' (YAML jdbc-options / DB2i_JDBC_OPTIONS)`
+ *   `source 'ibmi-system' (YAML jdbc-options)`
  * @returns The options to send, or `undefined` when there are none
  * @throws {McpError} `ConfigurationError` when the pool is basic-query-only
  *   and `access` is set to anything other than `read only`

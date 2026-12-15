@@ -937,9 +937,36 @@ describe("SourceManager – jdbc-options wiring", () => {
         "jdbc-options": { access: "all" },
       }),
     ).rejects.toThrow(
-      "Conflicting JDBC option access=all for source 'dev' (YAML jdbc-options / DB2i_JDBC_OPTIONS): basic-query-only mode sends access=read only.",
+      "Conflicting JDBC option access=all for source 'dev' (YAML jdbc-options): basic-query-only mode sends access=read only.",
     );
     expect(sm.getPoolsMap().get("dev")).toBeUndefined();
+  });
+
+  it("5.11b – DB2i_JDBC_OPTIONS access does not reach YAML sources", async () => {
+    // access=all for the built-in pool (to let execute_sql write) must not
+    // make sources writable, nor stop a basic-query-only one from loading.
+    process.env.DB2i_JDBC_OPTIONS = "access=all;naming=system";
+    process.env.IBMI_BASIC_QUERY_ONLY = "false";
+    const sm = new TestSourceManager();
+    await sm.registerSource("inherits", {
+      host: "h",
+      user: "u",
+      password: "p",
+    });
+    await sm.registerSource("protected", {
+      host: "h",
+      user: "u",
+      password: "p",
+      "basic-query-only": true,
+    });
+
+    expect(sm.getPoolsMap().get("inherits")!.config.jdbcOptions).toEqual({
+      naming: "system",
+    });
+    expect(sm.getPoolsMap().get("protected")!.config.jdbcOptions).toEqual({
+      naming: "system",
+      access: "read only",
+    });
   });
 
   it("5.12 – warns when a source opts out but its options still send access=read only", async () => {

@@ -28,6 +28,7 @@ import {
 import { mapepireCaPem } from "../utils/mapepirePoolTls.js";
 import {
   applyBasicQueryOnly,
+  withoutAccess,
   BASIC_QUERY_ONLY_ENV,
   BASIC_QUERY_ONLY_SOURCE_KEY,
   requestsBasicQueryOnly,
@@ -57,10 +58,9 @@ export class SourceManager extends BaseConnectionPool<string> {
   static sendsBasicQueryOnly(sourceConfig: SourceConfig): boolean {
     return (
       SourceManager.isBasicQueryOnly(sourceConfig) ||
-      requestsBasicQueryOnly({
-        ...((sourceConfig["jdbc-options"] as JDBCOptions | undefined) ?? {}),
-        ...(config.db2iJdbcOptions ?? {}),
-      })
+      requestsBasicQueryOnly(
+        sourceConfig["jdbc-options"] as JDBCOptions | undefined,
+      )
     );
   }
 
@@ -152,7 +152,9 @@ export class SourceManager extends BaseConnectionPool<string> {
         const yamlJdbc = sourceConfig["jdbc-options"] as
           | JDBCOptions
           | undefined;
-        const envJdbc = config.db2iJdbcOptions;
+        // DB2i_JDBC_OPTIONS without its access, which belongs to the
+        // built-in pools.
+        const envJdbc = withoutAccess(config.db2iJdbcOptions);
         const basicQueryOnly = SourceManager.isBasicQueryOnly(sourceConfig);
         // access=read only when the source is basic-query-only; a
         // conflicting access is a configuration error, not a silent override.
@@ -161,7 +163,7 @@ export class SourceManager extends BaseConnectionPool<string> {
             ? { ...(yamlJdbc ?? {}), ...(envJdbc ?? {}) }
             : undefined,
           basicQueryOnly,
-          `source '${sourceName}' (YAML jdbc-options / DB2i_JDBC_OPTIONS)`,
+          `source '${sourceName}' (YAML jdbc-options)`,
         );
         if (!basicQueryOnly && requestsBasicQueryOnly(mergedJdbc)) {
           logger.warning(
