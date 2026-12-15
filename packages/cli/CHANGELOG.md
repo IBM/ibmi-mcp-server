@@ -2,6 +2,25 @@
 
 Changes to `@ibm/ibmi-cli`. The CLI is versioned separately from the MCP server, and each release is tagged `cli-v<version>`. Releases from before the split, when one version covered both packages, are in the [repository changelog](../../CHANGELOG.md).
 
+## Unreleased
+
+### ⚠ BREAKING CHANGES
+
+* **Connections are basic-query-only by default.** The CLI asks the IBM i Mapepire server (2.6.0 or later) for basic-query-only mode, in which it allows only a `SELECT` or `WITH` over tables and views with unqualified built-in functions. A system's `basicQueryOnly` in `~/.ibmi/config.yaml` defaults to `true` (the old `readOnly` defaulted to `false`). `--basic-query-only` and `--no-basic-query-only` override it for one command, in both directions, on `ibmi sql`, `ibmi tool`, `ibmi validate`, `ibmi describe` and `ibmi related`. `--no-basic-query-only` adds `access=all` unless `DB2i_JDBC_OPTIONS` sets `access`. See the [migration guide](https://ibm-d95bab6e.mintlify.app/migration/basic-query-only).
+* **Removed settings are refused with their replacement.** `readOnly` in `~/.ibmi/config.yaml`, `--read-only` and `--no-read-only` (`ibmi sql`, `ibmi tool`), `ibmi system add --read-only`, `IBMI_EXECUTE_SQL_READONLY`, and YAML `security.readOnly` in files `ibmi tool` loads.
+* **`ibmi validate`, `ibmi describe` and `ibmi related` use a second connection without basic-query-only** while basic-query-only is on, because basic-query-only refuses their fixed statements. A system's `builtinFullAccessTools` (default `true`) controls this; with it off, the commands are refused before anything connects.
+
+### Features
+
+* `ibmi system add` takes `--[no-]basic-query-only` and `--[no-]builtin-full-access-tools`. `ibmi system list` and `show`, and `ibmi tools list`, report basic-query-only.
+* A refused `ibmi tool` whose YAML source sets `basic-query-only: false` says to run it with `--no-basic-query-only`.
+* A basic-query-only refusal exits with the security code (4), ahead of the SQLSTATE rule that reported it as an SQL error.
+
+### Bug Fixes
+
+* The session host and `ibmi system test` open their connection with `SELECT 1 FROM SYSIBM.SYSDUMMY1`, a basic query, instead of `VALUES 1`.
+* An error that only mentions read-only is no longer classified as a security violation.
+
 ## [0.7.0](https://github.com/IBM/ibmi-mcp-server/compare/cli-v0.7.0-beta.0...cli-v0.7.0) (2026-12-10)
 
 The first 0.7 release for everyone. Its code is the same as 0.7.0-beta.0; only the documentation changed. The [release notes](https://github.com/IBM/ibmi-mcp-server/releases/tag/cli-v0.7.0) cover everything since 0.6.2, including the breaking changes.
