@@ -26,20 +26,41 @@ import { SourceConfig } from "../../schemas/index.js";
 import { ToolConfigBuilder } from "./toolConfigBuilder.js";
 import { setAlternateSources } from "../../services/queryRouter.js";
 import {
+  alternateBuiltinJdbcOptions,
   BASIC_QUERY_ONLY_SOURCE_KEY,
-  requestsBasicQueryOnly,
+  builtinConnectionIsBasicQueryOnly,
 } from "../../services/basicQueryOnly.js";
 
 /**
  * Built-in sign-on: the sources whose `basic-query-only` differs from the
  * primary connection of a signed-on user (`IBMI_BASIC_QUERY_ONLY`, or
  * `DB2i_JDBC_OPTIONS` sending `access=read only`).
+ *
+ * @throws {McpError} `ConfigurationError` when there are such sources but
+ *   `DB2i_JDBC_OPTIONS` makes their alternate connection impossible.
  */
 export function alternateSourceNames(
   sources: Record<string, SourceConfig> | undefined,
 ): string[] {
-  const primary =
-    config.basicQueryOnly || requestsBasicQueryOnly(config.db2iJdbcOptions);
+  const names = alternateSourceNamesUnchecked(sources);
+  if (names.length > 0) {
+    try {
+      alternateBuiltinJdbcOptions(config.db2iJdbcOptions);
+    } catch (error) {
+      throw new McpError(
+        JsonRpcErrorCode.ConfigurationError,
+        `The sources ${names.join(", ")} need the signed-on user's second IBM i connection (their basic-query-only differs from the first), which DB2i_JDBC_OPTIONS makes impossible. ${error instanceof Error ? error.message : String(error)}`,
+        { sources: names },
+      );
+    }
+  }
+  return names;
+}
+
+function alternateSourceNamesUnchecked(
+  sources: Record<string, SourceConfig> | undefined,
+): string[] {
+  const primary = builtinConnectionIsBasicQueryOnly(config.db2iJdbcOptions);
   return Object.entries(sources ?? {})
     .filter(
       ([, source]) =>
@@ -156,6 +177,13 @@ export class ToolProcessor {
         this.processedTools = this.processYamlTools(operationContext);
         this.selectedTools = this.selectTools(operationContext);
         this.assertNoBuiltinToolNames();
+        // Built-in sign-on: sources whose basic-query-only differs from the
+        // signed-on users' primary connections run on their alternate ones.
+        // Checked here, a startup (or reload) error if DB2i_JDBC_OPTIONS
+        // makes that connection impossible.
+        const alternate = config.oauth.builtin
+          ? alternateSourceNames(this.yamlConfig.sources)
+          : undefined;
         this.toolConfigs = await this.createToolConfigurations(
           this.selectedTools,
           operationContext,
@@ -176,10 +204,7 @@ export class ToolProcessor {
           SQLToolFactory.initialize(this.sourceManager);
         }
 
-        // Built-in sign-on: sources whose basic-query-only differs from the
-        // signed-on users' primary connections run on their alternate ones.
-        if (config.oauth.builtin) {
-          const alternate = alternateSourceNames(this.yamlConfig.sources);
+        if (alternate) {
           setAlternateSources(alternate);
           if (alternate.length > 0) {
             logger.info(

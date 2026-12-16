@@ -12,7 +12,7 @@ import { config } from "../../config/index.js";
 import {
   BASIC_QUERY_ONLY_ENV,
   BUILTIN_FULL_ACCESS_TOOLS_ENV,
-  requestsBasicQueryOnly,
+  builtinConnectionIsBasicQueryOnly,
 } from "../services/basicQueryOnly.js";
 import { executeSqlTool } from "./executeSql.tool.js";
 import { generateSqlTool } from "./generateSql.tool.js";
@@ -27,9 +27,7 @@ import { getRelatedObjectsTool } from "./getRelatedObjects.tool.js";
  * `DB2i_JDBC_OPTIONS` sending `access=read only` anyway.
  */
 export function builtinPoolIsBasicQueryOnly(): boolean {
-  return (
-    config.basicQueryOnly || requestsBasicQueryOnly(config.db2iJdbcOptions)
-  );
+  return builtinConnectionIsBasicQueryOnly(config.db2iJdbcOptions);
 }
 
 /**

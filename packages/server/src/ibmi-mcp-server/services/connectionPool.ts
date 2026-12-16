@@ -29,7 +29,10 @@ import {
   PoolConnectionConfig,
 } from "./baseConnectionPool.js";
 import { mapepireCaPemFromEnv } from "../utils/mapepirePoolTls.js";
-import { applyBuiltinBasicQueryOnly } from "./basicQueryOnly.js";
+import {
+  applyBuiltinBasicQueryOnly,
+  builtinConnectionIsBasicQueryOnly,
+} from "./basicQueryOnly.js";
 
 // Identifiers of the two built-in pools
 const IBM_I_POOL_ID = Symbol("ibmi-singleton-pool");
@@ -106,9 +109,12 @@ export class IBMiConnectionPool extends BaseConnectionPool<BuiltinPoolId> {
   }
 
   private static poolIdFor(options?: BuiltinPoolOptions): BuiltinPoolId {
-    // With basic-query-only off, the built-in pool already runs what the
-    // full-access pool would: one pool is enough.
-    return options?.fullAccess && config.basicQueryOnly
+    // With the built-in pool not basic-query-only, it already runs what the
+    // full-access pool would: one pool is enough. (`access=read only` in
+    // DB2i_JDBC_OPTIONS keeps it basic-query-only whatever
+    // IBMI_BASIC_QUERY_ONLY says.)
+    return options?.fullAccess &&
+      builtinConnectionIsBasicQueryOnly(config.db2iJdbcOptions)
       ? IBM_I_FULL_ACCESS_POOL_ID
       : IBM_I_POOL_ID;
   }

@@ -47,6 +47,11 @@ vi.mock("../../src/utils/multi-connection.js", () => ({
             data: [],
             rowCount: 0,
             error: (err as Error).message,
+            ...((err as { details?: Record<string, unknown> }).details?.[
+              "basicQueryOnly"
+            ] === true
+              ? { refused: true }
+              : {}),
           });
         }
       }
@@ -188,6 +193,35 @@ describe("ibmi sql — multiple systems", () => {
     const parsed = JSON.parse(stdoutOutput);
     expect(parsed.ok).toBe(false);
     expect(parsed.meta.systems_failed).toBe(1);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should report a refused statement as the single-system path does: translated, exit 4", async () => {
+    // What mapepire-server answers to a statement that is not a basic query.
+    mgr.executeQueryWithPagination.mockRejectedValue(
+      new Error("Only basic queries are allowed, 42505, -99999"),
+    );
+
+    await runSql("--format", "json", "sql", "DELETE FROM SAMPLE.EMPLOYEE");
+
+    const parsed = JSON.parse(stdoutOutput);
+    expect(parsed.ok).toBe(false);
+    for (const { error } of parsed.systems) {
+      expect(error).toMatch(/refused by mapepire-server basic-query-only mode/);
+      expect(error).not.toMatch(/42505|-99999/);
+    }
+    expect(process.exitCode).toBe(4);
+  });
+
+  it("should exit 1, not 4, when a refusal comes with another kind of failure", async () => {
+    mgr.executeQueryWithPagination
+      .mockRejectedValueOnce(
+        new Error("Only basic queries are allowed, 42505, -99999"),
+      )
+      .mockRejectedValueOnce(new Error("connect ECONNREFUSED 10.0.0.2:8076"));
+
+    await runSql("--format", "json", "sql", "DELETE FROM SAMPLE.EMPLOYEE");
+
     expect(process.exitCode).toBe(1);
   });
 

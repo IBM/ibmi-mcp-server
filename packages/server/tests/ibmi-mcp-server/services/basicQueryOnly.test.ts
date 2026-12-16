@@ -11,6 +11,8 @@ import {
   basicQueryRefusalError,
   BASIC_QUERY_REFUSAL_MESSAGE,
   basicQueryOnlyStartupProblem,
+  alternateBuiltinJdbcOptions,
+  builtinConnectionIsBasicQueryOnly,
   builtinFullAccessProblem,
   removedToolSettingProblems,
   isBasicQueryRefusal,
@@ -228,19 +230,73 @@ describe("builtinFullAccessProblem", () => {
     );
   });
 
-  it("has no problem when the setting is off, BQO is off, or access is not read only", () => {
-    expect(builtinFullAccessProblem(readOnly, {})).toBeUndefined();
+  it("refuses it with IBMI_BASIC_QUERY_ONLY=false too: access=read only keeps the pool basic-query-only", () => {
     expect(
       builtinFullAccessProblem(readOnly, {
         IBMI_BUILTIN_FULL_ACCESS_TOOLS: "true",
         IBMI_BASIC_QUERY_ONLY: "false",
       }),
-    ).toBeUndefined();
+    ).toMatch(/^IBMI_BUILTIN_FULL_ACCESS_TOOLS=true runs validate_query/);
+  });
+
+  it("has no problem when the setting is off or access is not read only", () => {
+    expect(builtinFullAccessProblem(readOnly, {})).toBeUndefined();
     expect(
       builtinFullAccessProblem(undefined, {
         IBMI_BUILTIN_FULL_ACCESS_TOOLS: "true",
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("builtinConnectionIsBasicQueryOnly", () => {
+  const readOnly = { access: "read only" } as JDBCOptions;
+
+  it.each([
+    [undefined, {}, true],
+    [undefined, { IBMI_BASIC_QUERY_ONLY: "false" }, false],
+    [readOnly, { IBMI_BASIC_QUERY_ONLY: "false" }, true],
+    [readOnly, {}, true],
+    [
+      { access: "all" } as JDBCOptions,
+      { IBMI_BASIC_QUERY_ONLY: "false" },
+      false,
+    ],
+  ])("%j with %j is %s", (options, env, expected) => {
+    expect(builtinConnectionIsBasicQueryOnly(options, env)).toBe(expected);
+  });
+});
+
+describe("alternateBuiltinJdbcOptions", () => {
+  const readOnly = { access: "read only" } as JDBCOptions;
+
+  it("has no access when the primary connection is basic-query-only", () => {
+    expect(alternateBuiltinJdbcOptions(undefined, {})).toEqual({});
+  });
+
+  it("is basic-query-only when the primary connection is not", () => {
+    expect(
+      alternateBuiltinJdbcOptions(undefined, {
+        IBMI_BASIC_QUERY_ONLY: "false",
+      }),
+    ).toEqual({ access: "read only" });
+  });
+
+  it("throws when DB2i_JDBC_OPTIONS sends access=read only: the alternate could not leave basic-query-only", () => {
+    expect(() => alternateBuiltinJdbcOptions(readOnly, {})).toThrow(
+      /keeps the alternate sign-on connection basic-query-only/,
+    );
+    expect(() =>
+      alternateBuiltinJdbcOptions(readOnly, { IBMI_BASIC_QUERY_ONLY: "false" }),
+    ).toThrow(/keeps the alternate sign-on connection basic-query-only/);
+  });
+
+  it("throws when another access conflicts with a basic-query-only alternate", () => {
+    expect(() =>
+      alternateBuiltinJdbcOptions({ access: "all" } as JDBCOptions, {
+        IBMI_BASIC_QUERY_ONLY: "false",
+      }),
+    ).toThrow(/Conflicting JDBC option access=all/);
   });
 });
 

@@ -19,7 +19,10 @@ import { join } from "path";
 import { setTimeout as sleep } from "timers/promises";
 import { config } from "../../../../src/config/index.js";
 import { SourceManager } from "../../../../src/ibmi-mcp-server/services/sourceManager.js";
-import { ToolProcessor } from "../../../../src/ibmi-mcp-server/utils/config/toolProcessor.js";
+import {
+  alternateSourceNames,
+  ToolProcessor,
+} from "../../../../src/ibmi-mcp-server/utils/config/toolProcessor.js";
 
 const toolsYaml = (toolNames: string[]) => `
 sources:
@@ -143,6 +146,63 @@ describe("ToolProcessor", () => {
       } finally {
         delete process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS;
       }
+    });
+  });
+  describe("alternateSourceNames: the sources on the signed-on user's second connection", () => {
+    const sources = {
+      plain: { host: "h", user: "u" },
+      admin: { host: "h", user: "u", "basic-query-only": false },
+      reader: { host: "h", user: "u", "basic-query-only": true },
+    } as unknown as Parameters<typeof alternateSourceNames>[0];
+    const KEYS = ["DB2i_JDBC_OPTIONS", "IBMI_BASIC_QUERY_ONLY"];
+    const saved = Object.fromEntries(
+      KEYS.map((key) => [key, process.env[key]]),
+    );
+
+    afterEach(() => {
+      for (const key of KEYS) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    });
+
+    it("names the sources whose setting differs from the primary connection's", () => {
+      expect(alternateSourceNames(sources)).toEqual(["admin"]);
+
+      process.env.IBMI_BASIC_QUERY_ONLY = "false";
+      expect(alternateSourceNames(sources)).toEqual(["reader"]);
+    });
+
+    it("counts DB2i_JDBC_OPTIONS access=read only as the primary connection's setting, as the router does", () => {
+      process.env.IBMI_BASIC_QUERY_ONLY = "false";
+      process.env.DB2i_JDBC_OPTIONS = "access=read only";
+
+      // The primary is basic-query-only, so `admin` and `plain` (false by
+      // default here) differ; but the alternate could not leave it.
+      expect(() => alternateSourceNames(sources)).toThrow(
+        /admin, plain need the signed-on user's second IBM i connection.*Remove access from DB2i_JDBC_OPTIONS/,
+      );
+    });
+
+    it("is a startup error when DB2i_JDBC_OPTIONS makes the second connection impossible", () => {
+      // Default setting with access=read only: `admin` needs a connection
+      // without basic-query-only.
+      process.env.DB2i_JDBC_OPTIONS = "access=read only";
+      expect(() => alternateSourceNames(sources)).toThrow(
+        /admin need the signed-on user's second IBM i connection/,
+      );
+
+      // access=all conflicts with the basic-query-only alternate.
+      process.env.IBMI_BASIC_QUERY_ONLY = "false";
+      process.env.DB2i_JDBC_OPTIONS = "access=all";
+      expect(() => alternateSourceNames(sources)).toThrow(
+        /reader need the signed-on user's second IBM i connection.*Conflicting JDBC option access=all/,
+      );
+    });
+
+    it("is no error when no source needs the second connection", () => {
+      process.env.DB2i_JDBC_OPTIONS = "access=read only";
+      expect(alternateSourceNames({ plain: sources!["plain"]! })).toEqual([]);
     });
   });
 

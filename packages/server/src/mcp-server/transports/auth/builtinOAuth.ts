@@ -38,9 +38,8 @@ import type { HttpAuth } from "./lib/authTypes.js";
 import { configurationError, protectedResourceMetadata } from "./oauth.js";
 import type { JDBCOptions } from "@ibm/mapepire-js";
 import {
-  applyBasicQueryOnly,
+  alternateBuiltinJdbcOptions,
   applyBuiltinBasicQueryOnly,
-  requestsBasicQueryOnly,
 } from "@/ibmi-mcp-server/services/basicQueryOnly.js";
 
 /**
@@ -73,18 +72,13 @@ function isLoopbackBind(host: string): boolean {
  * gets no `access` (the signed-on user's own authority: it serves YAML
  * sources with `basic-query-only: false` and the built-ins that need it).
  * `null` when the options make that impossible: an `access` that would
- * conflict, or `access=read only` that would keep it basic-query-only.
+ * conflict, or `access=read only` that would keep it basic-query-only. That
+ * is an error only if a source or tool needs the alternate connection, which
+ * the YAML tool processor reports at startup.
  */
 function alternateSignOnJdbcOptions(): JDBCOptions | null {
-  const basicQueryOnly = !config.basicQueryOnly;
   try {
-    const options =
-      applyBasicQueryOnly(
-        config.db2iJdbcOptions,
-        basicQueryOnly,
-        "the alternate sign-on connections (DB2i_JDBC_OPTIONS)",
-      ) ?? {};
-    return !basicQueryOnly && requestsBasicQueryOnly(options) ? null : options;
+    return alternateBuiltinJdbcOptions(config.db2iJdbcOptions);
   } catch {
     return null;
   }

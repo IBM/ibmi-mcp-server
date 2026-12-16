@@ -36,8 +36,8 @@ import {
   basicQueryRefusalError,
   BUILTIN_FULL_ACCESS_SOURCE,
   BUILTIN_SOURCE,
+  builtinConnectionIsBasicQueryOnly,
   isBasicQueryRefusal,
-  requestsBasicQueryOnly,
 } from "./basicQueryOnly.js";
 import {
   IBMiConnectionPool,
@@ -112,16 +112,9 @@ function grantConnection({
   if (source !== undefined) {
     return alternateSources.has(source) ? "alternate" : undefined;
   }
-  return fullAccess && builtinConnectionIsBasicQueryOnly()
+  return fullAccess && builtinConnectionIsBasicQueryOnly(config.db2iJdbcOptions)
     ? "alternate"
     : undefined;
-}
-
-/** Whether a statement without a source goes to a basic-query-only connection. */
-function builtinConnectionIsBasicQueryOnly(): boolean {
-  return (
-    config.basicQueryOnly || requestsBasicQueryOnly(config.db2iJdbcOptions)
-  );
 }
 
 /**
@@ -202,7 +195,7 @@ function refusingSource({ source, fullAccess }: QueryRouteOptions): string {
   if (source !== undefined) {
     return source;
   }
-  return fullAccess && config.basicQueryOnly
+  return fullAccess && builtinConnectionIsBasicQueryOnly(config.db2iJdbcOptions)
     ? BUILTIN_FULL_ACCESS_SOURCE
     : BUILTIN_SOURCE;
 }

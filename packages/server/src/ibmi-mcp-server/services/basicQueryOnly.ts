@@ -153,6 +153,54 @@ export function requestsBasicQueryOnly(
 }
 
 /**
+ * Whether the built-in connection is basic-query-only: `IBMI_BASIC_QUERY_ONLY`
+ * is on, or `DB2i_JDBC_OPTIONS` sends `access=read only` anyway (which makes
+ * mapepire-server keep it basic-query-only whatever the setting says). The one
+ * answer every part of the server uses.
+ *
+ * @param jdbcOptions - The parsed `DB2i_JDBC_OPTIONS`
+ */
+export function builtinConnectionIsBasicQueryOnly(
+  jdbcOptions: JDBCOptions | undefined,
+  env: Env = process.env,
+): boolean {
+  return (
+    resolveServerBasicQueryOnly(env) || requestsBasicQueryOnly(jdbcOptions)
+  );
+}
+
+/**
+ * The JDBC options of the alternate connection of a built-in sign-on: the
+ * opposite of what the primary connection is ({@link builtinConnectionIsBasicQueryOnly}).
+ * Without basic-query-only it gets no `access` of its own (the signed-on user's
+ * authority).
+ *
+ * @param jdbcOptions - The parsed `DB2i_JDBC_OPTIONS`
+ * @throws {McpError} `ConfigurationError` when the options make that
+ *   impossible: `access=read only` would keep the alternate basic-query-only,
+ *   and another `access` conflicts with a basic-query-only alternate.
+ */
+export function alternateBuiltinJdbcOptions(
+  jdbcOptions: JDBCOptions | undefined,
+  env: Env = process.env,
+): JDBCOptions {
+  const basicQueryOnly = !builtinConnectionIsBasicQueryOnly(jdbcOptions, env);
+  const options =
+    applyBasicQueryOnly(
+      jdbcOptions,
+      basicQueryOnly,
+      "the alternate sign-on connections (DB2i_JDBC_OPTIONS)",
+    ) ?? {};
+  if (!basicQueryOnly && requestsBasicQueryOnly(options)) {
+    throw new McpError(
+      JsonRpcErrorCode.ConfigurationError,
+      `DB2i_JDBC_OPTIONS sets access=${ACCESS_READ_ONLY}, which keeps the alternate sign-on connection basic-query-only, but it must run without basic-query-only. Remove access from DB2i_JDBC_OPTIONS. See ${MIGRATION_GUIDE_URL}`,
+    );
+  }
+  return options as JDBCOptions;
+}
+
+/**
  * The JDBC options of a pool, with `access=read only` added when it is
  * basic-query-only.
  *
@@ -270,14 +318,14 @@ export function removedToolSettingProblems(document: unknown): string[] {
  * The startup error for a `DB2i_JDBC_OPTIONS` that `IBMI_BUILTIN_FULL_ACCESS_TOOLS`
  * cannot work with, or `undefined`. The full-access built-in pool exists to
  * run without basic-query-only; `access=read only` would make it
- * basic-query-only again and every call on it would be refused.
+ * basic-query-only again and every call on it would be refused, whatever
+ * `IBMI_BASIC_QUERY_ONLY` says.
  */
 export function builtinFullAccessProblem(
   jdbcOptions: JDBCOptions | undefined,
   env: Env = process.env,
 ): string | undefined {
   if (
-    !resolveServerBasicQueryOnly(env) ||
     !resolveBuiltinFullAccessTools(env) ||
     !requestsBasicQueryOnly(jdbcOptions)
   ) {

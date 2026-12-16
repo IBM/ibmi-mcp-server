@@ -23,7 +23,7 @@ import {
   logOperationSuccess,
 } from "../../utils/internal/logging-helpers.js";
 import { executeQueryWithPagination } from "../services/queryRouter.js";
-import { requestsBasicQueryOnly } from "../services/basicQueryOnly.js";
+import { builtinConnectionIsBasicQueryOnly } from "../services/basicQueryOnly.js";
 import { defineTool } from "../../mcp-server/tools/utils/tool-factory.js";
 import type { SdkContext } from "../../mcp-server/tools/utils/types.js";
 import { config } from "../../config/index.js";
@@ -39,8 +39,9 @@ const TOOL_NAME = "execute_sql";
  * DB2i_JDBC_OPTIONS sending access=read only anyway. The tool's description
  * and hints say what its connection lets it run.
  */
-const BUILTIN_BASIC_QUERY_ONLY =
-  config.basicQueryOnly || requestsBasicQueryOnly(config.db2iJdbcOptions);
+const BUILTIN_BASIC_QUERY_ONLY = builtinConnectionIsBasicQueryOnly(
+  config.db2iJdbcOptions,
+);
 
 /**
  * The tool's description, which says what the built-in pool lets it run.

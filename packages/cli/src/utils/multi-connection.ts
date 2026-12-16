@@ -38,6 +38,8 @@ export interface MultiSystemResult {
   /** True when this system had more rows than were returned. */
   hasMore?: boolean;
   error?: string;
+  /** True when `error` is a statement the system's basic-query-only mode refused. */
+  refused?: boolean;
 }
 
 /**
@@ -133,16 +135,18 @@ export async function executeMultiSystem(
         return outcome.value;
       }
       const sys = systems[i]!;
+      const { reason } = outcome;
       return {
         system: sys.name,
         host: sys.config.host,
         data: [],
         rowCount: 0,
         elapsedMs: 0,
-        error:
-          outcome.reason instanceof Error
-            ? outcome.reason.message
-            : String(outcome.reason),
+        error: reason instanceof Error ? reason.message : String(reason),
+        ...((reason as { details?: Record<string, unknown> } | undefined)
+          ?.details?.["basicQueryOnly"] === true
+          ? { refused: true }
+          : {}),
       };
     });
   } finally {

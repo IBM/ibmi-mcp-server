@@ -880,6 +880,9 @@ export const createGrantManager: CreateGrantManager = ({
         );
         return;
       default:
+        // Not counted as a failed reconnect: the primary connection works,
+        // so the stored password is not in doubt, and a failing alternate
+        // connection must not end the grants nor delay the primary's retry.
         alternateFailed(
           grant,
           state,
@@ -887,7 +890,6 @@ export const createGrantManager: CreateGrantManager = ({
           ALTERNATE_UNAVAILABLE,
           RECONNECT_BACKOFF_MS.other,
         );
-        countFailedReconnect(grant, state);
     }
   }
 

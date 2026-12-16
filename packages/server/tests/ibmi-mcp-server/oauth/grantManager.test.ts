@@ -2797,6 +2797,50 @@ describe("the alternate connection", () => {
       reason: "not_permitted",
     });
   });
+  it("failing again and again never ends the grant nor delays the primary connection", async () => {
+    const real = clientWithAlternate();
+    const grants = manager({
+      ...real,
+      signOn: (profile, password, grantId, connection) =>
+        connection === "alternate"
+          ? Promise.reject(new Error("unexpected"))
+          : real.signOn(profile, password, grantId, connection),
+    });
+    const { grantId, accessToken, refreshToken } = await grant(grants);
+
+    let latest = { accessToken, refreshToken };
+    // MAX_FAILED_RECONNECTS (2) failures used to end every grant.
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await rejection(
+        grants.executeQuery(
+          grantId,
+          "VALUES 1",
+          [],
+          undefined,
+          undefined,
+          "alternate",
+        ),
+      );
+      expect(await grants.authenticate(latest.accessToken)).toBe(
+        "connection_closed",
+      );
+      latest = tokens(await refresh(grants, latest.refreshToken));
+      await until(() => logged("alternate_failed").length === attempt);
+      expect(logged("alternate_failed")[attempt - 1]).toMatchObject({
+        reason: "other",
+      });
+      // Past the alternate's cool-down: the next call asks again.
+      clock += 2 * MINUTE;
+    }
+
+    // The grant and its primary connection are untouched.
+    expect(logged("grant_ended")).toEqual([]);
+    expect(grants.status().grants).toBe(1);
+    expect(typeof (await grants.authenticate(latest.accessToken))).toBe(
+      "object",
+    );
+    expect((await grants.executeQuery(grantId, "VALUES 1")).success).toBe(true);
+  });
 
   it("a rejected password ends the grant, as for the primary connection", async () => {
     const grants = manager(clientWithAlternate());

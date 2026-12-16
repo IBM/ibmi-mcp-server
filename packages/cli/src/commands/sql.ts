@@ -272,7 +272,7 @@ async function handleMultiSystemSql(
 
       // Length limit only: what the statement may do is decided by each
       // system's connection (basic-query-only).
-      const { SqlSecurityValidator } =
+      const { SqlSecurityValidator, executeQueryWithPagination } =
         await import("@ibm/ibmi-mcp-server/services");
       SqlSecurityValidator.validateQuery(
         sql,
@@ -307,13 +307,13 @@ async function handleMultiSystemSql(
         systems,
         async (sourceName, mgr, ctx) => {
           // Paginate like the single-system path; a plain executeQuery stops
-          // at the driver's default page of 100 rows.
-          const result = await mgr.executeQueryWithPagination(
-            sourceName,
-            execSql,
-            [],
-            ctx,
-          );
+          // at the driver's default page of 100 rows. Through the query
+          // router, so a statement basic-query-only refuses is reported as it
+          // is on a single system.
+          const result = await executeQueryWithPagination(execSql, [], ctx, {
+            source: sourceName,
+            sourceManager: mgr,
+          });
           const { rows, limited } = limitRows(
             (result.data ?? []) as Record<string, unknown>[],
             maxRows,
@@ -331,8 +331,13 @@ async function handleMultiSystemSql(
         renderMultiSystemOutput(results, format);
       }
 
-      if (results.some((r) => r.error)) {
-        process.exitCode = ExitCode.GENERAL;
+      const failed = results.filter((r) => r.error);
+      if (failed.length > 0) {
+        // Exit 4, as on a single system, when every failure is a statement
+        // basic-query-only refused.
+        process.exitCode = failed.every((r) => r.refused)
+          ? ExitCode.SECURITY
+          : ExitCode.GENERAL;
       }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
