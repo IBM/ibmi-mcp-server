@@ -1020,7 +1020,21 @@ describe("SourceManager – jdbc-options wiring", () => {
     expect(mockPoolInstance.getVersion).toHaveBeenCalledTimes(1);
   });
 
-  it("5.15 – an IBM i that only accepts basic-query-only connections names the source", async () => {
+  it("5.15 – a source that opts out connects to a server that enforces basic-query-only: mapepire-server refuses statements, not the connection", async () => {
+    const sm = new TestSourceManager();
+    await sm.registerSource("admin", {
+      host: "bqo400",
+      user: "u",
+      password: "p",
+      "basic-query-only": false,
+    });
+
+    await expect(
+      sm.executeQuery("admin", "SELECT 1 FROM SYSIBM.SYSDUMMY1"),
+    ).resolves.toBeDefined();
+  });
+
+  it("5.15b – an init failure is reported as it is, never rewritten as a basic-query-only connect refusal", async () => {
     mockPoolInstance.init.mockRejectedValueOnce(
       new Error("Only basic queries are allowed"),
     );
@@ -1032,10 +1046,13 @@ describe("SourceManager – jdbc-options wiring", () => {
       "basic-query-only": false,
     });
 
-    await expect(
-      sm.executeQuery("admin", "SELECT 1 FROM SYSIBM.SYSDUMMY1"),
-    ).rejects.toThrow(
-      "The Mapepire server on bqo400:8076 only accepts basic-query-only connections (source 'admin'). Set basic-query-only: true on source 'admin', or remove basic-query-only: false so it follows IBMI_BASIC_QUERY_ONLY (default true).",
+    const error = await sm
+      .executeQuery("admin", "SELECT 1 FROM SYSIBM.SYSDUMMY1")
+      .catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).not.toMatch(
+      /only accepts basic-query-only connections/,
     );
   });
 

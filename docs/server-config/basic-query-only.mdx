@@ -304,10 +304,10 @@ At the connection limit:
 The server is at OAUTH_MAX_CONNECTIONS; the second IBM i connection this tool needs could not be opened. Try again later.
 ```
 
-Refused by Mapepire (the IBM i accepts only basic-query-only connections for the user, or mapepire-server is older than 2.6.0). This does not count as a failed sign-on:
+Refused by Mapepire (a security rule of the IBM i refuses the user, or mapepire-server is older than 2.6.0). This does not count as a failed sign-on:
 
 ```text
-The second IBM i connection this tool needs could not be opened: the Mapepire server refused it (the IBM i may accept only basic-query-only connections for this user, or the Mapepire server is older than 2.6.0). Try again later.
+The second IBM i connection this tool needs could not be opened: the Mapepire server refused it (a security rule of the IBM i may refuse this user, or the Mapepire server is older than 2.6.0). Try again later.
 ```
 
 Any other reason:
@@ -392,7 +392,7 @@ A basic-query-only refusal, and a forbidden keyword, exit with code `4` (`SECURI
 
 ## Enforcing it on the IBM i side
 
-You can also make mapepire-server refuse connections that do not ask for basic-query-only mode. Then even a client that turns the mode off cannot run anything but basic queries.
+You can also make mapepire-server force basic-query-only mode on connections that do not ask for it. Then even a client that turns the mode off cannot run anything but basic queries.
 
 - **Server-wide:** start mapepire-server with `--bqo`, or with `-Dmapepire.basiconly=true`.
 - **Per user or client address:** add `allowbasiconly` rules to mapepire-server's IP rules file, or to the `QAIE.IPRULES` governance table.
@@ -401,15 +401,7 @@ You can also make mapepire-server refuse connections that do not ask for basic-q
 A mapepire-server started in basic-query-only mode listens on port **8077** by default, not 8076, unless `PORT` is set. Set `DB2i_PORT`, or the YAML source `port`, to match.
 </Warning>
 
-With either, a connection this server opens with basic-query-only off is refused when it connects:
-
-```text
-The Mapepire server on <host>:<port> only accepts basic-query-only connections (source '<name>'). Set basic-query-only: true on source '<name>', or remove basic-query-only: false so it follows IBMI_BASIC_QUERY_ONLY (default true).
-```
-
-For the built-in pool, the last sentence reads `Set IBMI_BASIC_QUERY_ONLY=true.` For the full-access built-in pool, it reads `Turn IBMI_BUILTIN_FULL_ACCESS_TOOLS off: the tools it runs need a connection without basic-query-only.`
-
-Keep basic-query-only on for every pool that connects to such a server: see the [known issue](#troubleshooting) below.
+With either, a connection this server opens with basic-query-only off is **not** refused when it connects. mapepire-server makes it a basic-query-only connection anyway and refuses each statement that is not a basic query, with the same message as any other [refused statement](#refused-statements). A tool on a `basic-query-only: false` source therefore connects, and fails only when it runs a statement that needs the full mode.
 
 ## Checking the mapepire-server version
 
@@ -427,7 +419,7 @@ yum upgrade mapepire-server
 
 Then restart the Mapepire service. See [Setup Mapepire](/setup-mapepire).
 
-Sources and systems that connect over SSH upload the mapepire-server bundled with this package (2.6.0 in 0.8.0), so an older JAR in `~/.mapepire` is replaced automatically.
+Sources and systems that connect over SSH upload the mapepire-server bundled with this package (2.6.0 in 0.8.0) to `~/.mapepire`, next to any older JAR. The older JAR is not removed.
 
 ## Extra checks that remain
 
@@ -445,12 +437,11 @@ A statement these checks refuse never reaches the IBM i.
 | `Statement refused by mapepire-server basic-query-only mode. ...` | The statement is not a basic query. Use a catalog view instead of a table function, move the tool to a source with `basic-query-only: false`, or run the CLI command with `--no-basic-query-only`. See [Refused statements](#refused-statements). |
 | `mapepire-server <version> < required 2.6.0 for basic-query-only ...` | [Upgrade mapepire-server](#checking-the-mapepire-server-version), or turn basic-query-only off for that pool. |
 | `Could not read the mapepire-server version ...` | Check that the Mapepire server is reachable and running, then retry. The check is repeated on the next connection. |
-| `The Mapepire server on <host>:<port> only accepts basic-query-only connections ...` | The IBM i enforces the mode. Turn basic-query-only back on for that pool, as the message says. |
+| `Statement refused by mapepire-server basic-query-only mode. ...` on a source with `basic-query-only: false` | The IBM i enforces the mode (`--bqo` or an `allowbasiconly` rule), so the connection is basic-query-only whatever this server asks. Lift the rule for that user or address, or use a query that basic-query-only allows. |
 | `Conflicting JDBC option access=... ` | Remove `access` from `DB2i_JDBC_OPTIONS` or the source's `jdbc-options`, or turn basic-query-only off for that pool. |
 | `Not registering describe_sql_object, get_related_objects, validate_query: ...` | Set `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`. See [Built-in tools](#built-in-tools). |
 | `This tool runs on a second IBM i connection of your sign-on, ...` | Retry the call. The client refreshes its token, and the alternate connection opens. See [Built-in IBM i sign-on](#built-in-ibm-i-sign-on). |
-| `The second IBM i connection this tool needs could not be opened ...` | Wait and retry. If the IBM i accepts only basic-query-only connections for the user, the tool cannot run for them. |
+| `The second IBM i connection this tool needs could not be opened ...` | Wait and retry. If a security rule of the IBM i refuses the user, or mapepire-server is older than 2.6.0, the tool cannot run for them. |
 | `ibmi <command> needs a connection without basic-query-only; ...` | Set `builtinFullAccessTools: true` for the system, or run the command with `--no-basic-query-only`. |
 | A connection that worked in 0.7.x is now refused at sign-on | mapepire-server 2.6.0 refuses IBM-supplied user profiles. Connect as your own profile. |
 
-**Known issue:** [mapepire-server issue #241](https://github.com/Mapepire-IBMi/mapepire-server/issues/241) (open). When the IBM i only accepts basic-query-only connections and a client connects without asking for the mode, the refused connection leaks a JDBC connection on the IBM i. It only happens with basic-query-only off on this side.

@@ -29,7 +29,6 @@ import { mapepireCaPem } from "../utils/mapepirePoolTls.js";
 import {
   applyBasicQueryOnly,
   withoutAccess,
-  BASIC_QUERY_ONLY_ENV,
   BASIC_QUERY_ONLY_SOURCE_KEY,
   requestsBasicQueryOnly,
 } from "./basicQueryOnly.js";
@@ -66,10 +65,6 @@ export class SourceManager extends BaseConnectionPool<string> {
 
   protected override poolOwner(sourceName: string): string {
     return `source '${sourceName}'`;
-  }
-
-  protected override basicQueryOnlyEnforcedRemedy(sourceName: string): string {
-    return `Set ${BASIC_QUERY_ONLY_SOURCE_KEY}: true on source '${sourceName}', or remove ${BASIC_QUERY_ONLY_SOURCE_KEY}: false so it follows ${BASIC_QUERY_ONLY_ENV} (default true).`;
   }
 
   /**

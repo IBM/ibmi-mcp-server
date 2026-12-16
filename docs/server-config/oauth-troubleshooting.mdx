@@ -93,7 +93,7 @@ Some tools run on a second IBM i connection of the person's sign-in: YAML tools 
   </Accordion>
 
   <Accordion title="The second IBM i connection this tool needs could not be opened: the Mapepire server refused it ...">
-    Mapepire refused the second connection. Either the IBM i accepts only basic-query-only connections for this person (mapepire-server started with `--bqo`, or an `allowbasiconly` rule), or mapepire-server is older than 2.6.0. Lift the rule for this person, upgrade mapepire-server, or point the tool at a source that follows `IBMI_BASIC_QUERY_ONLY`. This doesn't count as a failed sign-on.
+    Mapepire refused the second connection. Either a security rule of the IBM i refuses this person, or mapepire-server is older than 2.6.0. Lift the rule for this person or upgrade mapepire-server. This doesn't count as a failed sign-on.
   </Accordion>
 
   <Accordion title="The second IBM i connection this tool needs could not be opened. Try again later.">

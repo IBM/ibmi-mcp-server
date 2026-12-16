@@ -153,7 +153,7 @@ const ALTERNATE_RETRY =
   "This tool runs on a second IBM i connection of your sign-on, which opens at your client's next token refresh. Retry the call.";
 /** The alternate connection could not be opened: Mapepire refused it. */
 const ALTERNATE_NOT_PERMITTED =
-  "The second IBM i connection this tool needs could not be opened: the Mapepire server refused it (the IBM i may accept only basic-query-only connections for this user, or the Mapepire server is older than 2.6.0). Try again later.";
+  "The second IBM i connection this tool needs could not be opened: the Mapepire server refused it (a security rule of the IBM i may refuse this user, or the Mapepire server is older than 2.6.0). Try again later.";
 /** The alternate connection could not be opened for another reason. */
 const ALTERNATE_UNAVAILABLE =
   "The second IBM i connection this tool needs could not be opened. Try again later.";
@@ -860,8 +860,8 @@ export const createGrantManager: CreateGrantManager = ({
         );
         return;
       case "mapepire":
-        // The IBM i accepts only basic-query-only connections for the user,
-        // or the server is too old for one: the grant itself is fine.
+        // A security rule of the IBM i refuses the user, or the server is too
+        // old for a basic-query-only connection: the grant itself is fine.
         alternateFailed(
           grant,
           state,

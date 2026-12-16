@@ -92,11 +92,6 @@ export type SignOnBehaviour =
   | "invalid_password"
   /** mapepire-server's own "Not connected". */
   | "not_connected"
-  /**
-   * mapepire-server's basic-query-only refusal of the connection: the IBM i
-   * only accepts basic-query-only connections and this one did not ask.
-   */
-  | "basic_query_only"
   /** An error that names neither the profile nor a Mapepire literal. */
   | "unknown_error"
   /** The `connect` request is never answered. */
@@ -326,7 +321,10 @@ export function generateCertificates(
 const HOST_SERVER_REJECTION =
   "java.sql.SQLNonTransientConnectionException: The application server rejected the connection.";
 
-/** mapepire-server's basic-query-only refusal, with its SQLSTATE and code. */
+/**
+ * mapepire-server's basic-query-only refusal of a statement, with its SQLSTATE
+ * and code. It never refuses a connection for not asking for the mode.
+ */
 const BASIC_QUERY_REFUSAL = "Only basic queries are allowed";
 
 /**
@@ -355,8 +353,6 @@ function connectError(
       return "java.sql.SQLException: java.io.IOException: Invalid Password";
     case "not_connected":
       return "Not connected";
-    case "basic_query_only":
-      return BASIC_QUERY_REFUSAL;
     case "unknown_error":
       return "java.sql.SQLException: The application requester cannot establish the connection. (Connection refused)";
     default:

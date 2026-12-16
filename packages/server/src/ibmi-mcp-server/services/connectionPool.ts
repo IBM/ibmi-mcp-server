@@ -29,10 +29,7 @@ import {
   PoolConnectionConfig,
 } from "./baseConnectionPool.js";
 import { mapepireCaPemFromEnv } from "../utils/mapepirePoolTls.js";
-import {
-  applyBuiltinBasicQueryOnly,
-  BUILTIN_FULL_ACCESS_TOOLS_ENV,
-} from "./basicQueryOnly.js";
+import { applyBuiltinBasicQueryOnly } from "./basicQueryOnly.js";
 
 // Identifiers of the two built-in pools
 const IBM_I_POOL_ID = Symbol("ibmi-singleton-pool");
@@ -87,14 +84,6 @@ export class IBMiConnectionPool extends BaseConnectionPool<BuiltinPoolId> {
     return poolId === IBM_I_FULL_ACCESS_POOL_ID
       ? "the full-access built-in pool"
       : "the built-in pool";
-  }
-
-  protected override basicQueryOnlyEnforcedRemedy(
-    poolId: BuiltinPoolId,
-  ): string {
-    return poolId === IBM_I_FULL_ACCESS_POOL_ID
-      ? `Turn ${BUILTIN_FULL_ACCESS_TOOLS_ENV} off: the tools it runs need a connection without basic-query-only.`
-      : "Set IBMI_BASIC_QUERY_ONLY=true.";
   }
 
   /**

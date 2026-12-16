@@ -2719,8 +2719,8 @@ describe("the alternate connection", () => {
       ),
     );
     expect(await grants.authenticate(accessToken)).toBe("connection_closed");
-    // The IBM i accepts only basic-query-only connections for the user now.
-    fake.signOn.TESTUSER = "basic_query_only";
+    // A security rule of the IBM i refuses the user's connections now.
+    fake.signOn.TESTUSER = "security_rule";
 
     const next = tokens(await refresh(grants, refreshToken));
     await until(() => logged("alternate_failed").length === 1);

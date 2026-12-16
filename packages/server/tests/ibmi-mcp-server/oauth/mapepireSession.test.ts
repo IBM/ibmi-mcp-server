@@ -510,12 +510,6 @@ describe("basic-query-only", () => {
     expect(versionRequests()).toHaveLength(2);
     session.close();
   });
-
-  it("reports a connect refused because the IBM i only accepts basic-query-only connections as a Mapepire refusal", async () => {
-    fake.signOn[FAKE_PROFILE] = "basic_query_only";
-
-    expect(await signOn(clientFor(fake))).toEqual({ class: "mapepire" });
-  });
 });
 
 describe("JDBC options", () => {

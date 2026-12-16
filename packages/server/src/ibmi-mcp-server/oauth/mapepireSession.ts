@@ -71,9 +71,6 @@ const MAPEPIRE_REFUSALS = [
   "Connection refused by security rule",
   "Invalid Password",
   "Not connected",
-  // The IBM i only accepts basic-query-only connections, and this one did
-  // not ask for the mode (IBMI_BASIC_QUERY_ONLY=false).
-  "Only basic queries are allowed",
 ];
 
 /** Rows in a page when the caller names no number: what mapepire-js asks for. */

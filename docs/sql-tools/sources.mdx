@@ -434,7 +434,7 @@ Conflicting JDBC option access=all for source 'ibmi-system' (YAML jdbc-options):
 
 So `DB2i_JDBC_OPTIONS=access=all`, which lets `execute_sql` write, does not make your YAML sources writable.
 
-**Port.** A mapepire-server started in basic-query-only mode (`--bqo`) listens on port `8077` by default, not `8076`; set the source's `port` to match. If the IBM i accepts only basic-query-only connections, a source with `basic-query-only: false` is refused when it connects. See [Requirements](/server-config/basic-query-only#requirements).
+**Port.** A mapepire-server started in basic-query-only mode (`--bqo`) listens on port `8077` by default, not `8076`; set the source's `port` to match. If the IBM i enforces basic-query-only, a source with `basic-query-only: false` still connects, but mapepire-server refuses every statement that is not a basic query. See [Requirements](/server-config/basic-query-only#requirements).
 
 ---
 

@@ -35,9 +35,6 @@ import {
   type SSHCredentials,
 } from "./sshSession.js";
 import {
-  BASIC_QUERY_ONLY_ENV,
-  basicQueryOnlyEnforcedError,
-  isBasicQueryRefusal,
   MapepireVersionError,
   mapepireVersionGate,
   requestsBasicQueryOnly,
@@ -290,15 +287,6 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
   }
 
   /**
-   * What to change when the IBM i only accepts basic-query-only connections
-   * and this pool does not ask for the mode.
-   * @param _poolId - Pool identifier
-   */
-  protected basicQueryOnlyEnforcedRemedy(_poolId: TId): string {
-    return `Set ${BASIC_QUERY_ONLY_ENV}=true.`;
-  }
-
-  /**
    * mapepire-js keeps every Query it creates in a static list and only prunes
    * it when Query.cleanup() is called, which the library never does itself.
    * Call it after closing a query so a long-running server does not retain
@@ -403,8 +391,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
 
   /**
    * Remembers failures that depend on the access mode a pool asks for (a
-   * mapepire-server too old for basic-query-only, or an IBM i that only
-   * accepts basic-query-only connections). They are kept apart from
+   * mapepire-server too old for basic-query-only). They are kept apart from
    * {@link signOnKey}, so that they do not hold back a pool with the same
    * credentials and the other access mode.
    */
@@ -681,26 +668,16 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
       poolState.healthStatus = "unhealthy";
       poolState.pool = null;
 
-      // A refusal here means the IBM i only accepts basic-query-only
-      // connections and this pool did not ask for one.
-      const reported =
-        isBasicQueryRefusal(error) &&
-        !requestsBasicQueryOnly(poolState.config.jdbcOptions)
-          ? basicQueryOnlyEnforcedError(
-              this.mapepireTarget(poolState.config),
-              this.poolOwner(poolId),
-              this.basicQueryOnlyEnforcedRemedy(poolId),
-            )
-          : error;
-      const accessModeFailure =
-        reported instanceof MapepireVersionError ||
-        (reported instanceof McpError &&
-          reported.details?.["basicQueryOnlyEnforced"] === true);
+      // mapepire-server does not refuse a connection for not asking for
+      // basic-query-only mode: when the IBM i enforces it (--bqo, an
+      // allowbasiconly rule), it makes the connection basic-query-only and
+      // refuses statements later. Only a version failure depends on the
+      // access mode this pool asks for.
       const failure = BaseConnectionPool.rememberInitFailure(
-        accessModeFailure
+        error instanceof MapepireVersionError
           ? BaseConnectionPool.accessModeKey(poolState.config)
           : BaseConnectionPool.signOnKey(poolState.config),
-        reported,
+        error,
       );
 
       logger.error(

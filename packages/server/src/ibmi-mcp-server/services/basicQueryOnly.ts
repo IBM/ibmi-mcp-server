@@ -363,8 +363,12 @@ function messagesOf(error: unknown): string[] {
 
 /**
  * Whether mapepire-server's basic-query-only mode refused the request: a
- * statement that is not a basic query, or a connection refused because it
- * did not ask for the mode while the IBM i enforces it.
+ * statement that is not a basic query.
+ *
+ * mapepire-server never refuses a connection for not asking for the mode.
+ * When the IBM i enforces it (`--bqo`, or an `allowbasiconly` rule), a
+ * connection that did not ask is made basic-query-only, and its statements
+ * are refused one by one.
  *
  * A refusal is a normal answer from a healthy connection. It must not evict a
  * pool, start a cool-down, or count as a rejected sign-on.
@@ -395,27 +399,6 @@ export function basicQueryRefusalError(source: string): McpError {
     sqlState: BASIC_QUERY_REFUSAL_SQLSTATE,
     source,
   });
-}
-
-/**
- * The error for a connection mapepire-server refused because it was not
- * basic-query-only while the IBM i enforces the mode (`--bqo`, or an
- * `allowbasiconly` rule).
- *
- * @param target - `host:port` of the Mapepire server
- * @param owner - Which pool, for example `source 'ibmi-admin'`
- * @param remedy - What the operator can change
- */
-export function basicQueryOnlyEnforcedError(
-  target: string,
-  owner: string,
-  remedy: string,
-): McpError {
-  return new McpError(
-    JsonRpcErrorCode.InitializationFailed,
-    `The Mapepire server on ${target} only accepts basic-query-only connections (${owner}). ${remedy}`,
-    { basicQueryOnlyEnforced: true },
-  );
 }
 
 // ---------------------------------------------------------------------------

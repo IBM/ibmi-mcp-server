@@ -50,7 +50,7 @@ Then restart the Mapepire service. See [Setup Mapepire](/setup-mapepire).
 
 ### SSH sources and systems
 
-A source or `ibmi` system that connects over SSH uploads the mapepire-server bundled with this package. 0.8.0 bundles mapepire-server 2.6.0, so an older JAR in `~/.mapepire` on the IBM i is replaced automatically. You have nothing to upgrade for SSH connections.
+A source or `ibmi` system that connects over SSH uploads the mapepire-server bundled with this package. 0.8.0 bundles mapepire-server 2.6.0, and installs it in `~/.mapepire` on the IBM i next to any older JAR (the older one is not removed). You have nothing to upgrade for SSH connections.
 
 ### IBM-supplied user profiles
 
@@ -393,15 +393,13 @@ Could not read the mapepire-server version for source 'ibmi-system' (<ErrorName>
 
 For the built-in pools and sign-on, `source 'ibmi-system'` reads `the built-in pool`, `the full-access built-in pool` or `the built-in sign-on connections`.
 
-### The IBM i only accepts basic-query-only connections
+### The IBM i enforces basic-query-only
 
-mapepire-server was started with `--bqo`, or an `allowbasiconly` rule matches, and this server opened a connection with basic-query-only off. The connection is refused:
+mapepire-server was started with `--bqo`, or an `allowbasiconly` rule matches, and this server opened a connection with basic-query-only off. The connection is not refused: mapepire-server makes it basic-query-only and refuses each statement that is not a basic query:
 
 ```text
-The Mapepire server on <host>:<port> only accepts basic-query-only connections (source '<name>'). Set basic-query-only: true on source '<name>', or remove basic-query-only: false so it follows IBMI_BASIC_QUERY_ONLY (default true).
+Statement refused by mapepire-server basic-query-only mode. Only basic queries are allowed: SELECT or WITH over tables and views, with unqualified built-in functions.
 ```
-
-For the built-in pool, the last sentence reads `Set IBMI_BASIC_QUERY_ONLY=true.` For the full-access built-in pool, it reads `Turn IBMI_BUILTIN_FULL_ACCESS_TOOLS off: the tools it runs need a connection without basic-query-only.`
 
 ### A write tool on a basic-query-only source
 
@@ -421,6 +419,3 @@ Tools on basic-query-only: false sources claim readOnlyHint: true, which the con
 
 Remove the hint, or move the tool to a basic-query-only source.
 
-## Known issue
-
-[mapepire-server issue #241](https://github.com/Mapepire-IBMi/mapepire-server/issues/241) (open): when the IBM i only accepts basic-query-only connections and a client connects without asking for the mode, the refused connection leaks a JDBC connection on the IBM i. It only happens when basic-query-only is off on this side, so keep basic-query-only on for every pool that connects to such a server.

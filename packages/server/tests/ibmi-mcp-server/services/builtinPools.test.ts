@@ -144,15 +144,32 @@ describe("built-in pools", () => {
     expect(pools).toHaveLength(1);
   });
 
-  it("names the full-access pool when the IBM i only accepts basic-query-only connections", async () => {
-    init.mockRejectedValueOnce(new Error("Only basic queries are allowed"));
+  it("opens the full-access pool as it does any other: mapepire-server refuses statements, not the connection", async () => {
+    await IBMiConnectionPool.executeQuery("VALUES 1");
 
     await expect(
       IBMiConnectionPool.executeQuery("CALL X", [], undefined, undefined, {
         fullAccess: true,
       }),
-    ).rejects.toThrow(
-      "The Mapepire server on test-host:8076 only accepts basic-query-only connections (the full-access built-in pool). Turn IBMI_BUILTIN_FULL_ACCESS_TOOLS off: the tools it runs need a connection without basic-query-only.",
+    ).resolves.toBeDefined();
+  });
+
+  it("reports an init failure of the full-access pool as it is", async () => {
+    // Its own credentials: an init failure holds back the pool's sign-on key.
+    process.env.DB2i_USER = "failinguser";
+    await IBMiConnectionPool.executeQuery("VALUES 1");
+    init.mockRejectedValueOnce(new Error("Only basic queries are allowed"));
+
+    const error = await IBMiConnectionPool.executeQuery(
+      "CALL X",
+      [],
+      undefined,
+      undefined,
+      { fullAccess: true },
+    ).catch((e: unknown) => e as Error);
+
+    expect((error as Error).message).not.toMatch(
+      /only accepts basic-query-only connections/,
     );
   });
 
