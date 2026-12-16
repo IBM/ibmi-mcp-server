@@ -58,6 +58,42 @@ function jdbcOptionsFor(basicQueryOnly: boolean): string | undefined {
   return shell ? `${shell.replace(/;+$/, "")};access=all` : "access=all";
 }
 
+/**
+ * The variables of a system's basic-query-only settings, as the pool reads
+ * them. They are part of the session identity (`session/paths.ts`), so
+ * everything that looks for a session must see the same values as the command
+ * that opened it.
+ */
+function basicQueryOnlyEnv(
+  config: ResolvedSystem["config"],
+): Record<string, string | undefined> {
+  return {
+    IBMI_BASIC_QUERY_ONLY: String(config.basicQueryOnly),
+    IBMI_BUILTIN_FULL_ACCESS_TOOLS: String(config.builtinFullAccessTools),
+    DB2i_JDBC_OPTIONS: jdbcOptionsFor(config.basicQueryOnly),
+  };
+}
+
+/**
+ * Runs `fn` with the basic-query-only variables of a system set, then puts
+ * the environment back.
+ */
+export function withBasicQueryOnlyEnv<T>(
+  config: ResolvedSystem["config"],
+  fn: () => T,
+): T {
+  const env = basicQueryOnlyEnv(config);
+  const saved = Object.fromEntries(
+    Object.keys(env).map((name) => [name, process.env[name]]),
+  );
+  for (const [name, value] of Object.entries(env)) setOrDelete(name, value);
+  try {
+    return fn();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) setOrDelete(name, value);
+  }
+}
+
 function setOrDelete(name: string, value: string | undefined): void {
   if (value) process.env[name] = value;
   else delete process.env[name];
@@ -94,11 +130,9 @@ export function applySystemEnv(
   // The pool reads it at each statement; the session host inherits it
   process.env.MCP_POOL_QUERY_TIMEOUT_MS = queryTimeoutMs(config);
   // Basic-query-only, as the server code reads it when the pool opens.
-  process.env.IBMI_BASIC_QUERY_ONLY = String(config.basicQueryOnly);
-  process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS = String(
-    config.builtinFullAccessTools,
-  );
-  setOrDelete("DB2i_JDBC_OPTIONS", jdbcOptionsFor(config.basicQueryOnly));
+  for (const [name, value] of Object.entries(basicQueryOnlyEnv(config))) {
+    setOrDelete(name, value);
+  }
 }
 
 /** Whether commands on this system share a session. */

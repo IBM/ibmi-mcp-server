@@ -28,6 +28,7 @@ import {
 } from "../../src/session/client.js";
 import { startSessionHost, type SessionHost } from "../../src/session/host.js";
 import { sessionFiles, type SessionFiles } from "../../src/session/paths.js";
+import { applySystemEnv } from "../../src/utils/connection.js";
 import type { QueryRequest } from "../../src/session/protocol.js";
 
 const unix = process.platform !== "win32";
@@ -81,6 +82,8 @@ describe.runIf(unix)("SSH sessions", () => {
     (await listSessions()).filter((s) => s.socket.startsWith(home));
 
   const open = async () => {
+    // A command sets these before it opens the session (applySystemEnv)
+    applySystemEnv(system, undefined);
     const client = await connectSession(system, { spawnHost });
     clients.push(client);
     return client;
@@ -280,6 +283,23 @@ describe.runIf(unix)("SSH sessions", () => {
     expect(error.message).toContain("The session was closed (disconnect)");
     // No second session host was started
     expect(spawnHost).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds the session a command opened, whatever the shell sets", async () => {
+    system.config.basicQueryOnly = false;
+    system.config.builtinFullAccessTools = false;
+    await open();
+    const found = currentSocket(system)!;
+    expect((await ownSessions()).map((s) => s.socket)).toEqual([found]);
+
+    // Other values in the shell, and the shell is left as it was
+    process.env.IBMI_BASIC_QUERY_ONLY = "true";
+    process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS = "true";
+    delete process.env.DB2i_JDBC_OPTIONS;
+    expect(currentSocket(system)).toBe(found);
+    expect(process.env.IBMI_BASIC_QUERY_ONLY).toBe("true");
+    expect(process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS).toBe("true");
+    expect(process.env.DB2i_JDBC_OPTIONS).toBeUndefined();
   });
 
   it("lists open sessions and closes one", async () => {

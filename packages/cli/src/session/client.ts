@@ -19,6 +19,7 @@ import type {
 } from "@ibm/ibmi-mcp-server/services";
 import type { ResolvedSystem } from "../config/types.js";
 import { expandEnvVars } from "../config/credentials.js";
+import { withBasicQueryOnlyEnv } from "../utils/connection.js";
 import { getVersion } from "../version.js";
 import {
   ensurePrivateDir,
@@ -477,15 +478,19 @@ export async function stopSession(socket: string): Promise<boolean> {
 
 /**
  * The socket of the session a system would use now, or `undefined` when that
- * depends on a password the user types at each command.
+ * depends on a password the user types at each command. The name depends on
+ * the basic-query-only variables a command sets before it opens the session,
+ * so they are set here too.
  */
 export function currentSocket(resolved: ResolvedSystem): string | undefined {
-  if (resolved.config.sshKey) {
-    return sessionFiles(resolved, getVersion()).socket;
-  }
-  const configured = resolved.config.password
-    ? expandEnvVars(resolved.config.password)
-    : "";
-  if (!configured || configured.includes("${")) return undefined;
-  return sessionFiles(resolved, getVersion(), configured).socket;
+  return withBasicQueryOnlyEnv(resolved.config, () => {
+    if (resolved.config.sshKey) {
+      return sessionFiles(resolved, getVersion()).socket;
+    }
+    const configured = resolved.config.password
+      ? expandEnvVars(resolved.config.password)
+      : "";
+    if (!configured || configured.includes("${")) return undefined;
+    return sessionFiles(resolved, getVersion(), configured).socket;
+  });
 }
