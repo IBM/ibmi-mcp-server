@@ -16,6 +16,7 @@ import {
   logOperationStart,
   logOperationSuccess,
 } from "@/utils/internal/logging-helpers.js";
+import { attachProtocolLogging } from "@/mcp-server/protocolLogging.js";
 import { registerAllTools } from "@/mcp-server/tools/index.js";
 import {
   assertAuthModeSupported,
@@ -81,6 +82,8 @@ export async function createMcpServerInstance(
       ],
     },
   );
+
+  attachProtocolLogging(server);
 
   let yamlSurface = registerYamlSurface(server);
   await registerAllTools(server);
