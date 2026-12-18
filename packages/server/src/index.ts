@@ -329,8 +329,14 @@ const fail = (message: string, error: unknown): Promise<void> => {
   return shutdown(message, 1);
 };
 
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
-process.on("SIGINT", () => void shutdown("SIGINT"));
+// SIGHUP: the terminal went away (on Windows, the console window was closed;
+// Windows ends the process about 10 seconds later). Node resets the SIGHUP
+// ignore that nohup sets, so without this handler SIGHUP kills the process
+// even under nohup. SIGBREAK: Ctrl+Break on Windows; elsewhere it is never
+// delivered.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP", "SIGBREAK"] as const) {
+  process.on(signal, () => void shutdown(signal));
+}
 process.on(
   "uncaughtException",
   (error) => void fail("Uncaught exception.", error),
@@ -419,8 +425,10 @@ try {
   runningServer = await initializeAndStartServer();
   if (config.mcpTransportType === "stdio") {
     // The client closing stdin is the portable way to stop a stdio server.
-    // Open connection pools would otherwise keep the process alive.
+    // Open connection pools would otherwise keep the process alive. A pipe
+    // that breaks emits "close" without "end".
     process.stdin.once("end", () => void shutdown("stdin closed"));
+    process.stdin.once("close", () => void shutdown("stdin closed"));
   }
   logOperationSuccess(
     startupContext,
