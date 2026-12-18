@@ -4,13 +4,21 @@
  * @feature 001-tool-factory
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { z } from "zod";
+import {
+  SpanStatusCode,
+  trace,
+  type Span,
+  type Tracer,
+} from "@opentelemetry/api";
 import {
   createHandler,
   defineTool,
   ToolDefinitionSchema,
 } from "../../src/mcp-server/tools/utils/tool-factory.js";
+import { JsonRpcErrorCode, McpError } from "../../src/types-global/errors.js";
+import { logger } from "../../src/utils/internal/logger.js";
 
 describe("Tool Factory", () => {
   describe("ToolDefinitionSchema validation", () => {
@@ -178,7 +186,28 @@ describe("Tool Factory", () => {
   });
 
   describe("createHandler()", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    function spyOnTelemetry() {
+      const span = {
+        setAttribute: vi.fn(),
+        setAttributes: vi.fn(),
+        setStatus: vi.fn(),
+        recordException: vi.fn(),
+        end: vi.fn(),
+      };
+      vi.spyOn(trace, "getTracer").mockReturnValue({
+        startActiveSpan: <T>(_name: string, fn: (s: Span) => T) =>
+          fn(span as unknown as Span),
+      } as unknown as Tracer);
+      const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+      return { span, infoSpy };
+    }
+
     it("flags a result that reports success: false as an error", async () => {
+      const { span, infoSpy } = spyOnTelemetry();
       const failure = {
         success: false,
         error: { code: "-32010", message: "SQL0204 - NOPE not found" },
@@ -189,9 +218,31 @@ describe("Tool Factory", () => {
 
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toEqual(failure);
+      expect(span.setStatus).toHaveBeenCalledWith({
+        code: SpanStatusCode.ERROR,
+        message: "SQL0204 - NOPE not found",
+      });
+      expect(span.setAttributes).toHaveBeenCalledWith(
+        expect.objectContaining({ "mcp.tool.success": false }),
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        "mcp.tool.error_code",
+        -32010,
+      );
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          performance: expect.objectContaining({
+            toolName: "test_tool",
+            isSuccess: false,
+            errorCode: -32010,
+          }),
+        }),
+        "Tool execution finished.",
+      );
     });
 
     it("does not flag a successful result", async () => {
+      const { span, infoSpy } = spyOnTelemetry();
       const handler = createHandler("test_tool", async () => ({
         success: true,
         data: [],
@@ -200,6 +251,89 @@ describe("Tool Factory", () => {
       const result = await handler({}, {} as never);
 
       expect(result.isError).toBeUndefined();
+      expect(span.setStatus).toHaveBeenCalledWith({ code: SpanStatusCode.OK });
+      expect(span.setAttributes).toHaveBeenCalledWith(
+        expect.objectContaining({ "mcp.tool.success": true }),
+      );
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          performance: expect.objectContaining({
+            toolName: "test_tool",
+            isSuccess: true,
+          }),
+        }),
+        "Tool execution finished.",
+      );
+    });
+
+    it("records a thrown McpError code as a number", async () => {
+      const { span, infoSpy } = spyOnTelemetry();
+      vi.spyOn(logger, "error").mockImplementation(() => {});
+      const handler = createHandler("test_tool", async () => {
+        throw new McpError(JsonRpcErrorCode.DatabaseError, "query failed");
+      });
+
+      const result = await handler({}, {} as never);
+
+      expect(result.isError).toBe(true);
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        "mcp.tool.error_code",
+        JsonRpcErrorCode.DatabaseError,
+      );
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          performance: expect.objectContaining({
+            isSuccess: false,
+            errorCode: JsonRpcErrorCode.DatabaseError,
+          }),
+        }),
+        "Tool execution finished.",
+      );
+    });
+
+    it("preserves a numeric soft-failure code of 0", async () => {
+      const { span, infoSpy } = spyOnTelemetry();
+      const handler = createHandler("test_tool", async () => ({
+        success: false,
+        error: { code: 0, message: "zero code" },
+      }));
+
+      await handler({}, {} as never);
+
+      expect(span.setAttribute).toHaveBeenCalledWith("mcp.tool.error_code", 0);
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          performance: expect.objectContaining({
+            isSuccess: false,
+            errorCode: 0,
+          }),
+        }),
+        "Tool execution finished.",
+      );
+    });
+
+    it("omits non-finite soft-failure codes from telemetry", async () => {
+      const { span, infoSpy } = spyOnTelemetry();
+      const handler = createHandler("test_tool", async () => ({
+        success: false,
+        error: { code: Number.NaN, message: "bad code" },
+      }));
+
+      await handler({}, {} as never);
+
+      expect(span.setAttribute).not.toHaveBeenCalledWith(
+        "mcp.tool.error_code",
+        expect.anything(),
+      );
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          performance: expect.objectContaining({
+            isSuccess: false,
+            errorCode: undefined,
+          }),
+        }),
+        "Tool execution finished.",
+      );
     });
   });
 });
