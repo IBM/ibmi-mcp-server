@@ -137,10 +137,13 @@ export async function getRelatedObjectsLogic(
   try {
     // Paginate: a single fetch returns at most 100 rows (mapepire default),
     // which would silently drop dependent objects.
+    // SYSTOOLS.RELATED_OBJECTS is a schema-qualified table function, which
+    // basic-query-only refuses: the full-access built-in pool runs it.
     const result = await executeQueryWithPagination(
       sql,
       bindParams,
       appContext,
+      { fullAccess: true },
     );
 
     const executionTime = Date.now() - startTime;
@@ -244,6 +247,7 @@ const getRelatedObjectsResponseFormatter = (
 
 export const getRelatedObjectsTool = defineTool({
   name: "get_related_objects",
+  requiresFullAccess: true,
   title: "Get Related Objects",
   description:
     "Get all objects that depend on a database file — views, indexes, triggers, foreign keys, logical files, and more. Use for impact analysis before schema changes or to understand a table's dependency graph.",

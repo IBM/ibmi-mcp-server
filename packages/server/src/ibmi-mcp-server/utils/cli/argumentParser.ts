@@ -122,7 +122,10 @@ Environment Variables:
   MCP_LOG_LEVEL                Log level: debug, info, warning, error
   IBMI_ENABLE_DEFAULT_TOOLS    Enable built-in tools (default: false)
   IBMI_ENABLE_EXECUTE_SQL      Enable execute_sql tool (default: false)
-  IBMI_EXECUTE_SQL_READONLY    Restrict execute_sql to SELECT only (default: true)
+  IBMI_BASIC_QUERY_ONLY        Ask mapepire-server for basic-query-only connections (default: true)
+  IBMI_BUILTIN_FULL_ACCESS_TOOLS
+                               Run validate_query, describe_sql_object and get_related_objects
+                               on a connection without basic-query-only (default: false)
 
   See .env.example for complete environment variable reference.
 

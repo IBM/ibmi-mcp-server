@@ -19,6 +19,10 @@ import {
   DEFAULT_MAPEPIRE_PORT,
   MapepirePortEnvSchema,
 } from "@/ibmi-mcp-server/schemas/common.js";
+import {
+  resolveBuiltinFullAccessTools,
+  resolveServerBasicQueryOnly,
+} from "@/ibmi-mcp-server/services/basicQueryOnly.js";
 
 export { DEFAULT_MAPEPIRE_PORT };
 // .env: the file named by MCP_SERVER_CONFIG, otherwise <cwd>/.env.
@@ -556,13 +560,6 @@ const EnvSchema = z.object({
     .default("false")
     .transform((val) => val === "true"),
 
-  /** Control readonly mode for execute_sql tool. When true (default), only SELECT queries are allowed. */
-  IBMI_EXECUTE_SQL_READONLY: z
-    .string()
-    .optional()
-    .default("true")
-    .transform((val) => val === "true" || val === "1"),
-
   /** Enable built-in default tools for text-to-SQL workflows (list_schemas, list_tables_in_schema, get_table_columns, validate_query). */
   IBMI_ENABLE_DEFAULT_TOOLS: z
     .string()
@@ -890,6 +887,25 @@ export const config = {
   },
 
   /**
+   * Whether connections ask mapepire-server for basic-query-only mode, unless
+   * a YAML source says otherwise. From `IBMI_BASIC_QUERY_ONLY`: on unless it
+   * is `false` or `0`. A getter, so the CLI can set it per system.
+   */
+  get basicQueryOnly(): boolean {
+    return resolveServerBasicQueryOnly(process.env);
+  },
+
+  /**
+   * Whether validate_query, describe_sql_object and get_related_objects run on a
+   * second built-in pool without basic-query-only while the built-in pool is
+   * basic-query-only. From `IBMI_BUILTIN_FULL_ACCESS_TOOLS`: off unless it is
+   * `true` or `1`. A getter, so the CLI can set it per system.
+   */
+  get builtinFullAccessTools(): boolean {
+    return resolveBuiltinFullAccessTools(process.env);
+  },
+
+  /**
    * IBM i DB2 configuration. Undefined if no related env vars are set.
    *
    * Implemented as a getter so the CLI can set DB2i_* env vars at runtime
@@ -1013,7 +1029,6 @@ export const config = {
     .map((ts) => ts.trim())
     .filter(Boolean) as string[] | undefined,
   ibmi_enableExecuteSql: env.IBMI_ENABLE_EXECUTE_SQL,
-  ibmi_executeSqlReadonly: env.IBMI_EXECUTE_SQL_READONLY,
   ibmi_enableDefaultTools: env.IBMI_ENABLE_DEFAULT_TOOLS,
 
   /** Rate limiting configuration for HTTP transport. From `MCP_RATE_LIMIT_*` environment variables. */

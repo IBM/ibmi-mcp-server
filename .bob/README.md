@@ -166,4 +166,4 @@ The validator checks:
 4. **Group related tools** into logical toolsets
 5. **Test incrementally** - validate and test each tool as you build it
 6. **Use named parameters** (`:param_name`) not positional (`?`)
-7. **Default to read-only** - use `readOnly: true` unless modification is required
+7. **Keep tools basic queries** - sources are basic-query-only by default (`SELECT`/`WITH` over tables and views); put a tool that writes or calls a schema-qualified IBM i service (table function, `CALL`) on a source with `basic-query-only: false`. `security.readOnly` was removed in 0.8.0 and makes the file fail to load

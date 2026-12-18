@@ -45,7 +45,10 @@ vi.mock("../../../src/config/index.js", () => ({
   config: {
     ibmi_enableDefaultTools: true,
     ibmi_enableExecuteSql: false,
-    ibmi_executeSqlReadonly: true,
+    // The defaults, plus the full-access built-in pool, so that every
+    // built-in tool is registered and its statements can be checked.
+    basicQueryOnly: true,
+    builtinFullAccessTools: true,
     logLevel: "debug",
     logsPath: null,
     environment: "test",
@@ -1647,6 +1650,8 @@ describe("Default Tools - get_related_objects", () => {
       expect.stringContaining("SYSTOOLS.RELATED_OBJECTS"),
       ["MYLIB", "MYTABLE"],
       context,
+      undefined,
+      { fullAccess: true },
     );
   });
 
@@ -1680,6 +1685,8 @@ describe("Default Tools - get_related_objects", () => {
       expect.stringContaining("WHERE SQL_OBJECT_TYPE = ?"),
       ["APPLIB", "ORDERS", "INDEX"],
       context,
+      undefined,
+      { fullAccess: true },
     );
   });
 
@@ -1699,6 +1706,8 @@ describe("Default Tools - get_related_objects", () => {
       expect.not.stringContaining("WHERE"),
       ["APPLIB", "ORDERS"],
       context,
+      undefined,
+      { fullAccess: true },
     );
   });
 
@@ -1864,6 +1873,7 @@ describe("Default Tools - describe_sql_object", () => {
       ["V", "MYLIB", "VIEW"],
       context,
       500,
+      { fullAccess: true },
     );
   });
 

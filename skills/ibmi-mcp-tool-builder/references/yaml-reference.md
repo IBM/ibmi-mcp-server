@@ -28,7 +28,8 @@ toolsets:       # toolset_name -> { title, description, tools: [tool_name, ...] 
 | `port` | | Mapepire port, default 8076. Not used over SSH |
 | `server-cert-file`, `ca-file` | | PEM file that the certificate is verified against: the certificate itself, or its CA. For self-signed certificates. Not used over SSH |
 | `ignore-unauthorized` | | Default `false`. `true` skips certificate verification (test systems only). Not used over SSH |
-| `jdbc-options` | | e.g. `libraries: [MYLIB, QGPL]`, `naming: system` |
+| `jdbc-options` | | e.g. `libraries: [MYLIB, QGPL]`, `naming: system`. On a basic-query-only source, `access` may only be `read only` |
+| `basic-query-only` | | Default `IBMI_BASIC_QUERY_ONLY` (`true`). `false` for a source whose tools write or call schema-qualified IBM i services; it gets its own pool. See [Basic-query-only](#basic-query-only) |
 
 A source needs a credential: `password`, or an SSH key. `DB2i_SSH_KEY` in the environment gives every
 source without `ssh-key` that key, so an existing file with `password: ${DB2i_PASS}` connects over SSH
@@ -59,9 +60,8 @@ and so does the server when it loads the file.
 | `description` | yes | LLM-facing: what it returns, when to use it |
 | `statement` | yes | SQL with `:param` placeholders. Must not be blank |
 | `parameters` | | See below |
-| `security.readOnly` | | Default `true`. Anything other than `SELECT`/`WITH` (including `CALL` and `VALUES`) needs `false` |
-| `security.maxQueryLength`, `security.forbiddenKeywords` | | Extra guardrails |
-| `annotations` | | `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`, `domain`, `category` |
+| `security.maxQueryLength`, `security.forbiddenKeywords` | | Extra guardrails. The only keys of `security`: `security.readOnly` was removed in 0.8.0 and makes the file fail to load |
+| `annotations` | | `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`, `domain`, `category`. `readOnlyHint` defaults to whether the source is basic-query-only, `destructiveHint` and `openWorldHint` to the opposite |
 | `responseFormat` | | `json` (default) or `markdown` |
 | `tableFormat` | | `markdown` (default), `ascii`, `grid`, `compact` |
 | `maxDisplayRows` | | Display truncation only (1–1000, default 100) |
@@ -70,9 +70,40 @@ and so does the server when it loads the file.
 | `enabled` | | `false` keeps the tool defined but unregistered |
 
 Unknown keys are schema errors (`additionalProperties: false`), in the validator and in the server.
-A `${VAR}` that is not set stops the server from loading the file. A tool must not have the name of an
-enabled built-in tool (`describe_sql_object`, `execute_sql`, `list_schemas`, `list_tables_in_schema`,
+A `${VAR}` that is not set stops the server from loading the file. A tool must not have the name of a
+registered built-in tool (`describe_sql_object`, `execute_sql`, `list_schemas`, `list_tables_in_schema`,
 `get_table_columns`, `get_related_objects`, `validate_query`).
+
+## Basic-query-only
+
+Sources are basic-query-only by default. The IBM i Mapepire server (mapepire-server 2.6.0 or later) then
+allows a statement only when it is a `SELECT` or `WITH ... SELECT` and references only schemas, tables,
+views, columns, variables and **unqualified** built-in functions (`UPPER`, `COALESCE`, `JSON_TABLE`, ...).
+
+| Allowed | Refused |
+|---------|---------|
+| `SELECT` / `WITH` over tables and catalog views (`QSYS2.SYSTABLES`, `QSYS2.SYSCOLUMNS2`, `QSYS2.USER_INFO`, `QSYS2.SERVICES_INFO`) | `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REFRESH TABLE`, DDL, `CALL`, `VALUES` |
+| Unqualified built-in functions | Schema-qualified functions, table functions included (`TABLE(QSYS2.OBJECT_STATISTICS(...))`, `TABLE(QSYS2.ACTIVE_JOB_INFO())`, `SYSTOOLS.RELATED_OBJECTS`, `QSYS2.QCMDEXC`), `HTTP_*`, `MQSEND` |
+
+A tool that is not a basic query goes on a source with `basic-query-only: false`. Such a tool on a
+basic-query-only source still loads (with a warning when the statement is clearly not a query) and is
+refused when called, with JSON-RPC error `-32005`. Keep one source per setting, as the shipped packs do:
+
+```yaml
+sources:
+  ibmi-system:                  # basic queries
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+  ibmi-services:                # table functions and other IBM i services
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    basic-query-only: false
+```
+
+Set `readOnlyHint: true` yourself on a read tool that runs on a `basic-query-only: false` source; the
+server warns at startup about such tools, because the connection does not enforce the hint.
 
 ## `parameters[]`
 
@@ -103,6 +134,8 @@ enabled built-in tool (`describe_sql_object`, `execute_sql`, `list_schemas`, `li
   Callers pass a JSON array (`["A","B"]`), not a string.
 
 ## SQL patterns for Db2 for i
+
+The table-function patterns below need a source with `basic-query-only: false`.
 
 **Optional filter with a sentinel default**
 
@@ -153,11 +186,10 @@ WHERE LAST_USED_TIMESTAMP < CURRENT TIMESTAMP - :days_unused DAYS
 
 ## Write tools
 
-Only when the user asks for one. Required settings:
+Only when the user asks for one. The tool's `source` must have `basic-query-only: false` (use a source
+of its own, such as `ibmi-admin`, so read tools stay basic queries). Required settings:
 
 ```yaml
-security:
-  readOnly: false
 annotations:
   readOnlyHint: false
   destructiveHint: true      # for DELETE/DROP/UPDATE-style effects

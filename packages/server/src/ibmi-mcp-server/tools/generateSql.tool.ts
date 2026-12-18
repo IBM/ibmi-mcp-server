@@ -148,7 +148,9 @@ async function generateSqlLogic(
       sql,
       [params.object_name, params.object_library, params.object_type],
       appContext,
-      { rowsToFetch: 500 }, // Fetch 500 rows at a time
+      // Fetch 500 rows at a time. CALL is refused by basic-query-only: the
+      // full-access built-in pool (access=read call) runs it.
+      { rowsToFetch: 500, fullAccess: true },
     );
 
     const executionTime = Date.now() - startTime;
@@ -337,6 +339,7 @@ const generateSqlResponseFormatter = (
 
 export const generateSqlTool = defineTool({
   name: "describe_sql_object",
+  requiresFullAccess: true,
   title: "Generate SQL DDL",
   description:
     "Generate the SQL DDL statement for an IBM i database object. Use this to see the full CREATE definition of a table, view, index, procedure, function, or other object.",

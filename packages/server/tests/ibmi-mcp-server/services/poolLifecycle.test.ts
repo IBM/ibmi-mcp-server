@@ -23,6 +23,7 @@ import {
   JsonRpcErrorCode,
   McpError,
 } from "../../../src/types-global/errors.js";
+import { mapepireVersionGate } from "../../../src/ibmi-mcp-server/services/basicQueryOnly.js";
 
 const { Pool, SQLJob } = mapepire;
 type Job = InstanceType<typeof SQLJob>;
@@ -165,6 +166,15 @@ beforeEach(() => {
   signOn.mockReset().mockResolvedValue(undefined);
   reply.mockReset().mockImplementation(defaultReply);
 
+  // Pools are basic-query-only by default and ask the server its version
+  // once they connect: answer like a mapepire-server that supports it.
+  mapepireVersionGate.reset();
+  vi.spyOn(SQLJob.prototype, "getVersion").mockResolvedValue({
+    id: "version",
+    success: true,
+    version: "2.6.0",
+    build_date: "",
+  } as never);
   vi.spyOn(SQLJob.prototype, "connect").mockImplementation(async function (
     this: Job,
   ) {
@@ -650,6 +660,31 @@ describe("dropped connections – recover once", () => {
     // Re-initialized once, not in a loop
     expect(signOn).toHaveBeenCalledTimes(4);
     expect(sources.getHealthSummary().src?.healthStatus).toBe("unhealthy");
+  });
+});
+
+describe("basic-query-only refusal – a healthy answer", () => {
+  it("keeps the pool and its connections after a refused statement", async () => {
+    const sources = await newSource();
+    await run(sources);
+    const pool = sources.mapepirePool("src")!;
+
+    reply.mockImplementationOnce((request) => ({
+      id: request.id,
+      success: false,
+      error: "Only basic queries are allowed",
+      sql_state: "42505",
+      sql_rc: -99999,
+    }));
+    await expect(run(sources, "DELETE FROM X")).rejects.toThrow(
+      /Only basic queries are allowed/,
+    );
+
+    expect((await run(sources)).success).toBe(true);
+    expect(sources.mapepirePool("src")).toBe(pool);
+    // The two connections of the first initialization, and no more
+    expect(signOn).toHaveBeenCalledTimes(2);
+    expect(sources.getHealthSummary().src?.healthStatus).toBe("healthy");
   });
 });
 

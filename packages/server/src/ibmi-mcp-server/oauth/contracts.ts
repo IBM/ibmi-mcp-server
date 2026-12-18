@@ -167,7 +167,24 @@ export interface MapepireTarget {
   trust: MapepireTrust;
   /** `DB2i_JDBC_OPTIONS`, already checked against the allowlist. */
   jdbcOptions?: JDBCOptions;
+  /**
+   * The JDBC options of a grant's alternate connection: those of
+   * `jdbcOptions` with the opposite basic-query-only setting. `null` when
+   * no alternate connection can be opened with these settings (its
+   * `access` would conflict); every alternate sign-on is then refused as
+   * `mapepire`. Absent: same as `null`.
+   */
+  alternateJdbcOptions?: JDBCOptions | null;
 }
+
+/**
+ * Which of a grant's connections: the primary one, opened at sign-on and
+ * following `IBMI_BASIC_QUERY_ONLY`, or the alternate one, with the opposite
+ * basic-query-only setting, opened on demand for YAML sources whose
+ * `basic-query-only` differs and for the built-in tools that need a
+ * connection without basic-query-only.
+ */
+export type GrantConnection = "primary" | "alternate";
 
 /** Why a session's socket is no longer open. */
 export type SessionCloseReason =
@@ -269,17 +286,24 @@ export interface MapepireClient {
    * credentials in the upgrade request, and one `connect` request with
    * `application: "ibmi-mcp/<grantId>"` and, as its properties,
    * `prompt=false` followed by the target's JDBC options. One call is one
-   * IBM i sign-on attempt; nothing is retried. The Mapepire version is never
-   * asked for.
+   * IBM i sign-on attempt; nothing is retried. When the JDBC options ask for
+   * basic-query-only (`access=read only`), one `getversion` follows a
+   * successful `connect`, once per `host:port` until it succeeds: a server
+   * older than 2.6.0, or one that does not say, ends the session and the
+   * outcome is `mapepire`. So is a connect refused because the IBM i only
+   * accepts basic-query-only connections.
    *
    * @param profile - Upper-case profile name that passed the syntax check.
    * @param password - Read, never kept, never modified: the caller zero-fills it.
+   * @param connection - `alternate` signs on with `alternateJdbcOptions` and
+   *   `application: "ibmi-mcp/<grantId>/alt"`. Default `primary`.
    * @returns The outcome. Never rejects.
    */
   signOn(
     profile: string,
     password: Buffer,
     grantId: GrantId,
+    connection?: GrantConnection,
   ): Promise<SignOnOutcome>;
   /**
    * Cuts the socket of every sign-on that has not finished; each then
@@ -844,11 +868,19 @@ export interface GrantManager {
    */
   authenticate(bearer: string): Promise<GrantIdentity | AuthRefusal>;
   /**
-   * `executeQuery` of the pools, on the grant's connection. One statement
-   * at a time per grant, `STATEMENT_QUEUE_DEPTH` waiting.
+   * `executeQuery` of the pools, on one of the grant's connections. One
+   * statement at a time per connection, `STATEMENT_QUEUE_DEPTH` waiting.
    *
-   * @throws {McpError} `Unauthorized` when the grant does not exist or has
-   *   no open connection; otherwise as `MapepireSession.execute`.
+   * The alternate connection is opened on demand: when it is not open, the
+   * call fails with `ServiceUnavailable` asking to retry, and the grant's
+   * next `authenticate` answers `connection_closed`, so the client refreshes
+   * and the refresh opens it. During a cool-down after it failed to open,
+   * the call fails with the reason and nothing asks for a refresh.
+   *
+   * @param connection - Default `primary`.
+   * @throws {McpError} `Unauthorized` when the grant does not exist or its
+   *   primary connection is closed; `ServiceUnavailable` for an alternate
+   *   connection that is not open; otherwise as `MapepireSession.execute`.
    */
   executeQuery<T = unknown>(
     grantId: GrantId,
@@ -856,10 +888,11 @@ export interface GrantManager {
     params?: BindingValue[],
     context?: RequestContext,
     rowsToFetch?: number,
+    connection?: GrantConnection,
   ): Promise<QueryResult<T>>;
   /**
-   * `executeQueryWithPagination` of the pools, on the grant's connection:
-   * fetches until done or `IBMI_PAGINATION_MAX_ROWS`.
+   * `executeQueryWithPagination` of the pools, on one of the grant's
+   * connections: fetches until done or `IBMI_PAGINATION_MAX_ROWS`.
    *
    * @throws {McpError} As `executeQuery`.
    */
@@ -869,6 +902,7 @@ export interface GrantManager {
     params?: BindingValue[],
     context?: RequestContext,
     fetchSize?: number,
+    connection?: GrantConnection,
   ): Promise<PaginatedQueryResult>;
   status(): GrantManagerStatus;
   /** Admin socket `status`: every grant. */
@@ -941,6 +975,14 @@ export interface QueryRouteOptions {
   securityConfig?: SqlToolSecurityConfig;
   /** Rows per fetch: the one page of `executeQuery`, each page of the paginated form. */
   rowsToFetch?: number;
+  /**
+   * Run a built-in tool's statement on a connection without basic-query-only
+   * while the built-in connection is basic-query-only: the full-access
+   * built-in pool (`IBMI_BUILTIN_FULL_ACCESS_TOOLS`). Only for the built-in
+   * tools whose fixed statements basic-query-only refuses. Ignored with a
+   * `source`.
+   */
+  fullAccess?: boolean;
 }
 
 /** The part of the grant manager the query router calls. */

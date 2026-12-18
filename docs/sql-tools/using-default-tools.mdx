@@ -63,7 +63,7 @@ npx @ibm/ibmi-mcp-server --transport stdio --tools ./tools
 ```
 
 <Note>
-Several of these files define the same `ibmi-system` source. The definitions are identical, so the server merges them; `YAML_ALLOW_DUPLICATE_SOURCES` is not needed. `DB2i_HOST`, `DB2i_USER` and `DB2i_PASS` must be set, because the files reference them and an unset variable fails the load.
+Several of these files define the same `ibmi-system` source, and some also define `ibmi-services` or `ibmi-admin`. The definitions are identical, so the server merges them; `YAML_ALLOW_DUPLICATE_SOURCES` is not needed. `DB2i_HOST`, `DB2i_USER` and `DB2i_PASS` must be set, because the files reference them and an unset variable fails the load.
 </Note>
 
 <Warning>
@@ -588,7 +588,7 @@ The `--tools` argument accepts multiple formats:
     2. **Least privilege**: Load only toolsets needed for the agent's role
     3. **Audit logging**: Enable `MCP_LOG_LEVEL=info` in production
     4. **SSL enforcement**: Keep `ignore-unauthorized: false` on each source in production
-    5. **Read-only tools**: Prefer query-only tools for non-admin agents
+    5. **Basic-query-only tools**: Prefer tools on basic-query-only sources (`ibmi-system`) for non-admin agents. Tools on the `ibmi-services` and `ibmi-admin` sources run with `basic-query-only: false`, because they call schema-qualified IBM i services or change the system; see [Basic-query-only mode](/server-config/basic-query-only)
   </Accordion>
 </AccordionGroup>
 

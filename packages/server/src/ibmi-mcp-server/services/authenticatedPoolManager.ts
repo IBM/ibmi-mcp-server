@@ -25,6 +25,7 @@ import {
 import { SqlToolSecurityConfig } from "@/ibmi-mcp-server/schemas/index.js";
 import { config } from "@/config/index.js";
 import { mapepireCaPemFromEnv } from "../utils/mapepirePoolTls.js";
+import { applyBuiltinBasicQueryOnly } from "./basicQueryOnly.js";
 
 /**
  * Pool configuration options for authenticated sessions
@@ -90,7 +91,13 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
 
     // Read outside tryCatch: malformed options must fail before credentials are
     // stored, and tryCatch would put the raw option text in the sign-on response
-    const jdbcOptions = config.db2iJdbcOptions;
+    // Like the built-in pool: access=read only when basic-query-only, else
+    // access=read call unless DB2i_JDBC_OPTIONS sets access.
+    const jdbcOptions = applyBuiltinBasicQueryOnly(
+      config.db2iJdbcOptions,
+      config.basicQueryOnly,
+      "the IBM i token pools (DB2i_JDBC_OPTIONS)",
+    );
     // Also outside tryCatch: an unreadable certificate file must fail before
     // credentials are stored.
     const ignoreUnauthorized = !credentials.rejectUnauthorized;

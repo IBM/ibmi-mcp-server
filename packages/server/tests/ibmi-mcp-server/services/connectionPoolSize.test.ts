@@ -21,7 +21,15 @@ const { mockPoolInstance, MockPool } = vi.hoisted(() => {
     hasSpace: vi.fn(() => false),
     waitForJob: vi.fn(),
     query,
-    jobs: [{ getStatus: () => "ready", query, getRunningCount: () => 0 }],
+    jobs: [
+      {
+        getStatus: () => "ready",
+        query,
+        getRunningCount: () => 0,
+        // The built-in pool is basic-query-only and checks the version.
+        getVersion: async () => ({ success: true, version: "2.6.0" }),
+      },
+    ],
   };
   return {
     mockPoolInstance,

@@ -86,6 +86,8 @@ const { config, environment, environmentIsValid } =
 const { initializeAndStartServer } = await import("./mcp-server/server.js");
 const { mapepireTlsContradiction } =
   await import("./ibmi-mcp-server/utils/mapepirePoolTls.js");
+const { basicQueryOnlyStartupProblem } =
+  await import("./ibmi-mcp-server/services/basicQueryOnly.js");
 const { requestContextService } = await import("./utils/index.js");
 const { logFatal, logOperationError, logOperationStart, logOperationSuccess } =
   await import("./utils/internal/logging-helpers.js");
@@ -228,6 +230,19 @@ if (!environmentIsValid) {
 const tlsContradiction = mapepireTlsContradiction();
 if (tlsContradiction) {
   console.error(`${config.mcpServerName}: Startup failed. ${tlsContradiction}`);
+  process.exit(1);
+}
+
+// A removed read-only setting must not leave the server running without the
+// protection its operator expected; a conflicting JDBC access must not be
+// silently overridden.
+const basicQueryOnlyProblem = basicQueryOnlyStartupProblem(
+  config.db2iJdbcOptions,
+);
+if (basicQueryOnlyProblem) {
+  console.error(
+    `${config.mcpServerName}: Startup failed. ${basicQueryOnlyProblem}`,
+  );
   process.exit(1);
 }
 

@@ -199,6 +199,27 @@ describe("server entry point start-up failures", () => {
     expect(entry.stdout()).toBe("");
   });
 
+  it("IBMI_EXECUTE_SQL_READONLY, to any value: exits 1 naming its replacement", async () => {
+    const entry = startEntry({ IBMI_EXECUTE_SQL_READONLY: "true" });
+
+    expect(await entry.exited).toBe(1);
+    expect(stderrLines(entry)).toEqual([
+      "@ibm/ibmi-mcp-server: Startup failed. IBMI_EXECUTE_SQL_READONLY was removed in 0.8.0: use IBMI_BASIC_QUERY_ONLY (default true) instead; read-only enforcement moved from this server to the mapepire-server connection. See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only",
+    ]);
+    expect(entry.stdout()).toBe("");
+  });
+
+  it("a DB2i_JDBC_OPTIONS access that conflicts with basic-query-only: exits 1", async () => {
+    const entry = startEntry({ DB2i_JDBC_OPTIONS: "access=all" });
+
+    expect(await entry.exited).toBe(1);
+    expect(stderrLines(entry)).toEqual([
+      expect.stringContaining(
+        "Startup failed. Conflicting JDBC option access=all for the built-in pool (DB2i_JDBC_OPTIONS): basic-query-only mode sends access=read only.",
+      ),
+    ]);
+  });
+
   it("an invalid environment variable: exits 1 instead of running on defaults", async () => {
     const entry = startEntry({ MCP_HTTP_PORT: "not-a-port" });
 

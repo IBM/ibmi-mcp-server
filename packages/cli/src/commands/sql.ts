@@ -26,6 +26,11 @@ import {
   classifyError,
 } from "../utils/exit-codes.js";
 import type { SdkContext } from "@ibm/ibmi-mcp-server/tools";
+import {
+  addBasicQueryOnlyOptions,
+  refuseRemovedReadOnlyFlag,
+  withBasicQueryOnlyFlag,
+} from "../utils/basic-query-only.js";
 
 /**
  * Read SQL from stdin (piped input).
@@ -122,13 +127,12 @@ async function confirmExecution(systemNames: string[]): Promise<void> {
 }
 
 export function registerSqlCommand(program: Command): void {
-  program
+  const command = program
     .command("sql [statement]")
     .description("Execute a SQL query against the target system")
     .option("--file <path>", "Read SQL from a file")
-    .option("--limit <n>", "Maximum rows to return")
-    .option("--read-only", "Enforce read-only mode (default: true)", true)
-    .option("--no-read-only", "Allow mutation queries")
+    .option("--limit <n>", "Maximum rows to return");
+  addBasicQueryOnlyOptions(command)
     .option("--dry-run", "Print SQL without executing", false)
     .option(
       "--yes",
@@ -136,6 +140,9 @@ export function registerSqlCommand(program: Command): void {
       false,
     )
     .action(async (statement: string | undefined, opts, cmd: Command) => {
+      if (refuseRemovedReadOnlyFlag(getFormat(cmd), opts)) {
+        return;
+      }
       const sql = resolveSql(statement, opts);
       if (!sql) {
         if (!process.exitCode) {
@@ -190,10 +197,6 @@ export function registerSqlCommand(program: Command): void {
 
       // Existing single-system path (unchanged)
       await withConnection(cmd, "execute_sql", async (resolved, ctx) => {
-        // Configure read-only mode based on CLI flag and system config
-        const readOnly =
-          (opts["readOnly"] as boolean) || resolved.config.readOnly;
-
         // Confirm execution if system requires it
         if (resolved.config.confirm && !opts["yes"] && process.stdin.isTTY) {
           await confirmExecution([resolved.name]);
@@ -203,13 +206,11 @@ export function registerSqlCommand(program: Command): void {
         const maxRows = limit ?? resolved.config.maxRows;
         const execSql = applyRowLimit(sql, maxRows);
 
-        // Configure execute_sql tool security before importing
+        // What the statement may do is decided by the connection
+        // (basic-query-only), not by the tool.
         const { configureExecuteSqlTool, executeSqlTool } =
           await import("@ibm/ibmi-mcp-server/tools");
-        configureExecuteSqlTool({
-          enabled: true,
-          security: { readOnly },
-        });
+        configureExecuteSqlTool({ enabled: true });
         const logicFn = executeSqlTool.logic;
 
         const result = await logicFn({ sql: execSql }, ctx, {} as SdkContext);
@@ -264,22 +265,20 @@ async function handleMultiSystemSql(
       const { executeMultiSystem } =
         await import("../utils/multi-connection.js");
 
-      const systems = resolveSystems(systemFlag);
+      // --basic-query-only / --no-basic-query-only apply to every system.
+      const systems = resolveSystems(systemFlag).map((system) =>
+        withBasicQueryOnlyFlag(system, opts),
+      );
 
-      // Enforce read-only: true if CLI flag is set OR any target system requires it
-      const readOnly =
-        (opts["readOnly"] as boolean) || systems.some((s) => s.config.readOnly);
-
-      if (readOnly) {
-        const { SqlSecurityValidator } =
-          await import("@ibm/ibmi-mcp-server/services");
-        const ctx = createCliContext("multi_sql_security");
-        SqlSecurityValidator.validateQuery(
-          sql,
-          { readOnly: true, maxQueryLength: 10000 },
-          ctx,
-        );
-      }
+      // Length limit only: what the statement may do is decided by each
+      // system's connection (basic-query-only).
+      const { SqlSecurityValidator, executeQueryWithPagination } =
+        await import("@ibm/ibmi-mcp-server/services");
+      SqlSecurityValidator.validateQuery(
+        sql,
+        { maxQueryLength: 10000 },
+        createCliContext("multi_sql_security"),
+      );
 
       // One confirmation covers every target that requires it. Never run
       // unconfirmed: without a terminal to ask on, --yes is required.
@@ -308,13 +307,13 @@ async function handleMultiSystemSql(
         systems,
         async (sourceName, mgr, ctx) => {
           // Paginate like the single-system path; a plain executeQuery stops
-          // at the driver's default page of 100 rows.
-          const result = await mgr.executeQueryWithPagination(
-            sourceName,
-            execSql,
-            [],
-            ctx,
-          );
+          // at the driver's default page of 100 rows. Through the query
+          // router, so a statement basic-query-only refuses is reported as it
+          // is on a single system.
+          const result = await executeQueryWithPagination(execSql, [], ctx, {
+            source: sourceName,
+            sourceManager: mgr,
+          });
           const { rows, limited } = limitRows(
             (result.data ?? []) as Record<string, unknown>[],
             maxRows,
@@ -332,8 +331,13 @@ async function handleMultiSystemSql(
         renderMultiSystemOutput(results, format);
       }
 
-      if (results.some((r) => r.error)) {
-        process.exitCode = ExitCode.GENERAL;
+      const failed = results.filter((r) => r.error);
+      if (failed.length > 0) {
+        // Exit 4, as on a single system, when every failure is a statement
+        // basic-query-only refused.
+        process.exitCode = failed.every((r) => r.refused)
+          ? ExitCode.SECURITY
+          : ExitCode.GENERAL;
       }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));

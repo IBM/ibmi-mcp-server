@@ -19,6 +19,8 @@ import {
   type SessionCloseReason,
 } from "../../../src/ibmi-mcp-server/oauth/contracts.js";
 import { createMapepireClient } from "../../../src/ibmi-mcp-server/oauth/mapepireSession.js";
+import { mapepireVersionGate } from "../../../src/ibmi-mcp-server/services/basicQueryOnly.js";
+import { logger } from "../../../src/utils/internal/logger.js";
 import {
   JsonRpcErrorCode,
   McpError,
@@ -448,6 +450,65 @@ describe("TLS trust", () => {
 
     expect(create).toThrow(McpError);
     expect(create).toThrow(variable);
+  });
+});
+
+describe("basic-query-only", () => {
+  const BQO = { jdbcOptions: { access: "read only" as const } };
+  const versionRequests = () =>
+    fake.requests.filter(({ type }) => type === "getversion");
+
+  beforeEach(() => {
+    mapepireVersionGate.reset();
+  });
+
+  it("asks a basic-query-only connection's server its version once, after the sign-on", async () => {
+    const client = clientFor(fake, BQO);
+
+    const first = await openSession(client);
+    const second = await openSession(client);
+
+    expect(versionRequests()).toHaveLength(1);
+    expect(versionRequests()[0]?.profile).toBe(FAKE_PROFILE);
+    first.close();
+    second.close();
+  });
+
+  it("does not ask when the connection is not basic-query-only", async () => {
+    const session = await openSession(clientFor(fake));
+    expect(versionRequests()).toEqual([]);
+    session.close();
+  });
+
+  it.each([
+    ["older than 2.6.0", "2.5.1"],
+    ["one that does not say", null],
+  ])(
+    "fails a sign-on to a server %s closed, as a Mapepire refusal",
+    async (_label, version) => {
+      fake.version = version;
+      const error = vi.spyOn(logger, "error");
+
+      const outcome = await signOn(clientFor(fake, BQO));
+
+      expect(outcome).toEqual({ class: "mapepire" });
+      await until(() => fake.openSockets === 0);
+      const logged = error.mock.calls.map((call) => String(call[1])).join("\n");
+      expect(logged).toMatch(/basic-query-only/);
+      // Neither the password nor the profile reaches the log line.
+      expect(logged).not.toContain(FAKE_PASSWORD);
+      expect(logged).not.toContain(FAKE_PROFILE);
+    },
+  );
+
+  it("does not remember a failed version check", async () => {
+    fake.version = "2.5.1";
+    expect(await signOn(clientFor(fake, BQO))).toEqual({ class: "mapepire" });
+
+    fake.version = "2.6.0";
+    const session = await openSession(clientFor(fake, BQO));
+    expect(versionRequests()).toHaveLength(2);
+    session.close();
   });
 });
 

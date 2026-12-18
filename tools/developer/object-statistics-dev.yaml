@@ -9,10 +9,23 @@ sources:
     port: 8076
     ignore-unauthorized: false
 
+  # Tools that call schema-qualified IBM i services (table functions,
+  # procedures) are not basic queries, so mapepire-server refuses them on a
+  # basic-query-only connection. They run on this separate source instead.
+  # Their statements are fixed and every argument is a bound parameter.
+  ibmi-services:
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    port: 8076
+    ignore-unauthorized: false
+    basic-query-only: false
+
 tools:
   # 1. Find least recently used objects
   find_least_recently_used_objects:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     responseFormat: markdown
     description: Find Db2 for i objects that have been in existence for a specified time period but have never been used or are the least recently used, ordered by least recently ascending
     statement: |
@@ -40,7 +53,8 @@ tools:
 
   # 2. Find stale/unused objects
   find_stale_objects:
-    source: ibmi-system
+    # Not a basic query (calls QSYS2.OBJECT_STATISTICS): needs a source with basic-query-only: false.
+    source: ibmi-services
     responseFormat: markdown
     description: Find objects that have NOT been used in a specified time period
     statement: |
@@ -65,7 +79,8 @@ tools:
 
   # 3. Find objects that depend on a file
   find_dependent_objects:
-    source: ibmi-system
+    # Not a basic query (calls SYSTOOLS.RELATED_OBJECTS): needs a source with basic-query-only: false.
+    source: ibmi-services
     responseFormat: markdown
     description: Find all objects that depend on a specific database file (views, triggers, indexes, logical files, etc.)
     statement: |
@@ -85,7 +100,8 @@ tools:
 
   # 4. Find specific types of dependent objects
   find_dependent_objects_by_type:
-    source: ibmi-system
+    # Not a basic query (calls SYSTOOLS.RELATED_OBJECTS): needs a source with basic-query-only: false.
+    source: ibmi-services
     responseFormat: markdown
     description: Find specific types of objects that depend on a file (e.g., only indexes, only views, only triggers)
     statement: |

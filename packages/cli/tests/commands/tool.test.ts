@@ -357,8 +357,7 @@ describe("ibmi tool command — security validation", () => {
 
   function mockToolWithStatement(
     statement: string,
-    security?: { readOnly?: boolean },
-    systemReadOnly = false,
+    security?: { maxQueryLength?: number; forbiddenKeywords?: string[] },
   ) {
     mockLoadYamlTools.mockReturnValue({
       tools: {
@@ -380,7 +379,6 @@ describe("ibmi tool command — security validation", () => {
         host: "dev400.com",
         port: 8076,
         user: "DEV",
-        readOnly: systemReadOnly,
         confirm: false,
         timeout: 60,
         maxRows: 5000,
@@ -390,11 +388,7 @@ describe("ibmi tool command — security validation", () => {
     });
   }
 
-  it("should block DELETE when tool has security.readOnly: true", async () => {
-    mockToolWithStatement("DELETE FROM SAMPLE.EMPLOYEE WHERE EMPNO = '999'", {
-      readOnly: true,
-    });
-
+  async function runTestTool(): Promise<string> {
     const program = createProgram();
     program.exitOverride();
     await program.parseAsync([
@@ -405,89 +399,40 @@ describe("ibmi tool command — security validation", () => {
       "--tools",
       "/fake.yaml",
     ]);
+    return stdoutOutput + stderrOutput;
+  }
 
-    const output = stdoutOutput + stderrOutput;
-    expect(output).toMatch(/write operation/i);
+  it("should block a statement with a forbidden keyword as a security violation", async () => {
+    mockToolWithStatement("DELETE FROM SAMPLE.EMPLOYEE WHERE EMPNO = '999'", {
+      forbiddenKeywords: ["DELETE"],
+    });
+
+    const output = await runTestTool();
+
+    expect(output).toMatch(/forbidden keyword/i);
     // Security violation, from the validator's error code rather than its wording
     expect(process.exitCode).toBe(4);
   });
 
-  it("should block INSERT when tool has no security config (defaults to readOnly)", async () => {
-    mockToolWithStatement("INSERT INTO SAMPLE.EMPLOYEE VALUES ('X')");
-
-    const program = createProgram();
-    program.exitOverride();
-    await program.parseAsync([
-      "node",
-      "ibmi",
-      "tool",
-      "test_tool",
-      "--tools",
-      "/fake.yaml",
-    ]);
-
-    const output = stdoutOutput + stderrOutput;
-    expect(output).toMatch(/write operation/i);
-  });
-
-  it("should allow SELECT when tool has security.readOnly: true", async () => {
-    mockToolWithStatement("SELECT * FROM SYSIBM.SYSDUMMY1", { readOnly: true });
-
-    const program = createProgram();
-    program.exitOverride();
-    await program.parseAsync([
-      "node",
-      "ibmi",
-      "tool",
-      "test_tool",
-      "--tools",
-      "/fake.yaml",
-    ]);
-
-    const output = stdoutOutput + stderrOutput;
-    expect(output).not.toMatch(/write operation/i);
-  });
-
-  it("should allow DELETE when tool has security.readOnly: false", async () => {
-    mockToolWithStatement("DELETE FROM SAMPLE.EMPLOYEE WHERE 1=0", {
-      readOnly: false,
+  it("should block a statement over the tool's maximum length", async () => {
+    mockToolWithStatement("SELECT * FROM SYSIBM.SYSDUMMY1", {
+      maxQueryLength: 10,
     });
 
-    const program = createProgram();
-    program.exitOverride();
-    await program.parseAsync([
-      "node",
-      "ibmi",
-      "tool",
-      "test_tool",
-      "--tools",
-      "/fake.yaml",
-    ]);
+    const output = await runTestTool();
 
-    const output = stdoutOutput + stderrOutput;
-    expect(output).not.toMatch(/write operation/i);
+    expect(output).toMatch(/exceeds maximum length of 10/);
   });
 
-  it("should block DELETE when system readOnly overrides tool readOnly: false", async () => {
-    mockToolWithStatement(
-      "DELETE FROM SAMPLE.EMPLOYEE WHERE 1=0",
-      { readOnly: false },
-      true, // system readOnly
-    );
+  it("should leave a write to the connection instead of refusing it itself", async () => {
+    // Basic-query-only is enforced by mapepire-server on the connection;
+    // the CLI no longer judges statement types.
+    mockToolWithStatement("DELETE FROM SAMPLE.EMPLOYEE WHERE 1=0");
 
-    const program = createProgram();
-    program.exitOverride();
-    await program.parseAsync([
-      "node",
-      "ibmi",
-      "tool",
-      "test_tool",
-      "--tools",
-      "/fake.yaml",
-    ]);
+    const output = await runTestTool();
 
-    const output = stdoutOutput + stderrOutput;
-    expect(output).toMatch(/write operation/i);
+    expect(output).not.toMatch(/write operation/i);
+    expect(output).not.toMatch(/forbidden keyword/i);
   });
 });
 
@@ -535,7 +480,8 @@ describe("ibmi tool command — parameter handling", () => {
         host: "dev400.com",
         port: 8076,
         user: "DEV",
-        readOnly: false,
+        basicQueryOnly: true,
+        builtinFullAccessTools: true,
         confirm: false,
         timeout: 60,
         maxRows: 5000,

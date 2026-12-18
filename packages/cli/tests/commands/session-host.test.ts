@@ -69,6 +69,12 @@ describe.runIf(unix)("ibmi session-host", () => {
    * the password on its standard input for a Mapepire system.
    */
   const startHost = async (password?: string) => {
+    // As the command that starts a host has set them (applySystemEnv), before
+    // it names the session: they are part of its identity.
+    process.env.IBMI_BASIC_QUERY_ONLY = String(system.config.basicQueryOnly);
+    process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS = String(
+      system.config.builtinFullAccessTools,
+    );
     const files = sessionFiles(system, getVersion(), password);
     if (password !== undefined) {
       Object.defineProperty(process, "stdin", {
@@ -100,7 +106,8 @@ describe.runIf(unix)("ibmi session-host", () => {
         user: "MYUSER",
         sshKey: key,
         sshTechnique: "cli",
-        readOnly: false,
+        basicQueryOnly: true,
+        builtinFullAccessTools: true,
         confirm: false,
         timeout: 60,
         maxRows: 5000,
@@ -135,7 +142,7 @@ describe.runIf(unix)("ibmi session-host", () => {
     client = await connectSession(system, { spawnHost: vi.fn() });
 
     expect(pool.executeQuery).toHaveBeenCalledWith(
-      "VALUES 1",
+      "SELECT 1 FROM SYSIBM.SYSDUMMY1",
       [],
       expect.objectContaining({ toolName: "session_open" }),
     );
@@ -222,6 +229,37 @@ describe.runIf(unix)("ibmi session-host", () => {
       undefined,
       expect.anything(),
       500,
+    );
+  });
+
+  it("runs fullAccess statements on the full-access built-in pool", async () => {
+    await startHost();
+    client = await connectSession(system, { spawnHost: vi.fn() });
+
+    await client.executeQueryWithPagination(
+      "CALL QSYS2.GENERATE_SQL(?)",
+      ["T"],
+      undefined,
+      500,
+      { fullAccess: true },
+    );
+    await client.executeQuery("SELECT 3", [], undefined, undefined, {
+      fullAccess: true,
+    });
+
+    expect(pool.executeQueryWithPagination).toHaveBeenLastCalledWith(
+      "CALL QSYS2.GENERATE_SQL(?)",
+      ["T"],
+      expect.anything(),
+      500,
+      { fullAccess: true },
+    );
+    expect(pool.executeQuery).toHaveBeenLastCalledWith(
+      "SELECT 3",
+      [],
+      expect.anything(),
+      undefined,
+      { fullAccess: true },
     );
   });
 

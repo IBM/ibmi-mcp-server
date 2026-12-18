@@ -350,7 +350,15 @@ An optional parameter that the caller omits binds SQL `NULL` when it has no `def
 
 ## Security Configuration
 
-Add security controls to tools for enhanced protection:
+What a tool's statement may do is decided by its source. A source is [basic-query-only](/server-config/basic-query-only) by default (`IBMI_BASIC_QUERY_ONLY`, or the source's own [`basic-query-only`](/sql-tools/sources#basic-query-only) key): mapepire-server allows only SELECT or WITH over tables and views, with unqualified built-in functions. A tool that writes, runs CALL, or calls a schema-qualified IBM i service (such as `TABLE(QSYS2.OBJECT_STATISTICS(...))`) must point at a source with `basic-query-only: false`.
+
+A tool whose statement writes still loads. On a basic-query-only source it is refused when called, with JSON-RPC error `-32005` (see [Refused statements](/server-config/basic-query-only#refused-statements)). For a statement that is clearly not a query, loading logs a warning:
+
+```text
+Tool 'purge_rows' runs a DELETE statement on source 'ibmi-system', which is basic-query-only, so mapepire-server will refuse it. Point the tool at a source with basic-query-only: false if it needs one.
+```
+
+The `security` block adds extra checks on top of that:
 
 ```yaml
 tools:
@@ -360,7 +368,6 @@ tools:
     statement: |
       SELECT * FROM user_profiles WHERE user_name = :user_name
     security:
-      readOnly: true
       maxQueryLength: 15000
       forbiddenKeywords: ["DROP", "DELETE", "UPDATE", "TRUNCATE"]
 ```
@@ -369,22 +376,22 @@ tools:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `readOnly` | boolean | `true` | Allow only `SELECT` and `WITH` statements |
 | `maxQueryLength` | number | `10000` | Maximum SQL query length in characters |
 | `forbiddenKeywords` | array | `[]` | SQL keywords the statement must not contain |
 
+<Warning>
+`security.readOnly` was removed in 0.8.0. A file that sets it, to any value, fails to load with `tools.<name>.security.readOnly was removed in 0.8.0: basic-query-only is now set on the source (sources.<source>.basic-query-only, default true).` See the [migration guide](/migration/basic-query-only).
+</Warning>
+
+### Annotations
+
+`annotations.readOnlyHint` defaults to whether the tool's source is basic-query-only; `destructiveHint` and `openWorldHint` default to the opposite. A hint you set in YAML wins. At startup one warning lists the tools that claim `readOnlyHint: true` on a `basic-query-only: false` source, because the connection does not enforce it there:
+
+```text
+Tools on basic-query-only: false sources claim readOnlyHint: true, which the connection does not enforce: <tool>, ...
+```
+
 <Tabs>
-  <Tab title="readOnly">
-    **Mark tools as read-only (SELECT queries only):**
-
-    ```yaml
-    security:
-      readOnly: true  # Enforce SELECT-only operations
-    ```
-
-    **Default:** `true`. A file with a statement other than `SELECT` or `WITH` fails to load unless that tool sets `readOnly: false`.
-  </Tab>
-
   <Tab title="maxQueryLength">
     **Limit SQL statement length to prevent abuse:**
 
@@ -408,7 +415,7 @@ tools:
 
     **Default:** `[]`
 
-    The server refuses a statement that contains a listed keyword, even when the tool sets `readOnly: false`. Keywords that are not listed are not checked.
+    The server refuses a statement that contains a listed keyword, whatever the source's `basic-query-only` setting. Keywords that are not listed are not checked.
   </Tab>
 </Tabs>
 
@@ -746,8 +753,6 @@ tools:
         pattern: "^[A-Z][A-Z0-9_]*$"
         maxLength: 10
         description: "User profile name to audit"
-    security:
-      readOnly: true
 ```
 
 ### Array Parameter Tool
@@ -838,14 +843,25 @@ tools:
 
   <Accordion title="Security Considerations" icon="lock">
     **Mark sensitive tools:**
-    - Use `readOnly: true` for SELECT-only operations
+    - Keep SELECT-only tools on a basic-query-only source (the default)
+    - Put tools that write, run CALL, or call schema-qualified IBM i services on a separate source with `basic-query-only: false`, and describe the side effects in the `description`
     - Mention required authorities in the tool `description`; IBM i enforces them using the connection's user profile
-    - For potentially destructive operations, set `readOnly: false` explicitly and describe the side effects in the `description`
 
     **Example:**
     ```yaml
-    security:
-      readOnly: true
+    sources:
+      ibmi-admin:
+        host: ${DB2i_HOST}
+        user: ${DB2i_USER}
+        password: ${DB2i_PASS}
+        basic-query-only: false   # purge_rows runs a DELETE
+
+    tools:
+      purge_rows:
+        source: ibmi-admin
+        description: "Delete log rows older than the given date. Changes data."
+        statement: |
+          DELETE FROM app.log WHERE logged_at < :before
     ```
   </Accordion>
 </AccordionGroup>

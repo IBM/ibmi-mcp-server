@@ -24,6 +24,11 @@ import {
 import { JsonRpcErrorCode, McpError } from "@/types-global/errors.js";
 import { SqlSecurityValidator } from "../security/sqlSecurityValidator.js";
 import { ParameterProcessor } from "../sql/parameterProcessor.js";
+import { nonQueryStatementTypes } from "../sql/statementKinds.js";
+import {
+  BASIC_QUERY_ONLY_SOURCE_KEY,
+  removedToolSettingProblems,
+} from "../../services/basicQueryOnly.js";
 
 /** A YAML tools file that parsed and validated. */
 export interface ParsedYamlFile {
@@ -134,6 +139,13 @@ export class ConfigParser {
           { ...operationContext, variables: [...substituted] },
           "Environment variables substituted",
         );
+
+        // A removed setting gets an error that names its replacement, not
+        // the schema's "unrecognized key".
+        const removedSettings = removedToolSettingProblems(interpolated);
+        if (removedSettings.length > 0) {
+          fail(removedSettings);
+        }
 
         // Validate against schema
         const validationResult = SqlToolsConfigSchema.safeParse(interpolated);
@@ -394,7 +406,6 @@ export class ConfigParser {
       try {
         // Build security config from tool
         const securityConfig: SqlToolSecurityConfig = {
-          readOnly: tool.security?.readOnly ?? true,
           maxQueryLength: tool.security?.maxQueryLength ?? 10000,
           forbiddenKeywords: tool.security?.forbiddenKeywords,
         };
@@ -410,6 +421,23 @@ export class ConfigParser {
           { ...context, toolName },
           `SQL security validation passed at load time for tool: ${toolName}`,
         );
+
+        // Not an error: mapepire-server decides what runs. But a statement
+        // that is clearly not a query, on a basic-query-only source, will be
+        // refused on every call.
+        const source = config.sources?.[tool.source];
+        if (
+          source &&
+          (source[BASIC_QUERY_ONLY_SOURCE_KEY] ?? serverConfig.basicQueryOnly)
+        ) {
+          const kinds = nonQueryStatementTypes(tool.statement);
+          if (kinds.length > 0) {
+            logger.warning(
+              { ...context, toolName, source: tool.source },
+              `Tool '${toolName}' runs a ${kinds.join(", ")} statement on source '${tool.source}', which is basic-query-only, so mapepire-server will refuse it. Point the tool at a source with ${BASIC_QUERY_ONLY_SOURCE_KEY}: false if it needs one.`,
+            );
+          }
+        }
       } catch (error) {
         if (error instanceof McpError) {
           errors.push(

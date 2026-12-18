@@ -26,14 +26,17 @@ const { mockPoolInstance, mockQueryInstance, MockPool, mockGetRootCert } =
       close: vi.fn(),
     };
     const query = vi.fn(() => mockQueryInstance);
+    // A basic-query-only pool asks the server its version once it connects.
+    const getVersion = vi.fn();
     const mockPoolInstance = {
       init: vi.fn(),
       execute: vi.fn(),
       end: vi.fn(),
       query,
+      getVersion,
       // The pool picks one of these connections for each statement: one
       // ready job, which starts every statement through `query`.
-      jobs: [{ getStatus: () => "ready", query }],
+      jobs: [{ getStatus: () => "ready", query, getVersion }],
     };
     return {
       mockPoolInstance,
@@ -72,6 +75,7 @@ import {
 } from "../../../src/ibmi-mcp-server/schemas/config.js";
 import { config } from "../../../src/config/index.js";
 import { logger } from "../../../src/utils/internal/index.js";
+import { mapepireVersionGate } from "../../../src/ibmi-mcp-server/services/basicQueryOnly.js";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -149,6 +153,10 @@ function resetMocks() {
     .mockResolvedValue({ success: true, data: [], is_done: true });
   mockQueryInstance.close.mockReset().mockResolvedValue(undefined);
   mockGetRootCert.mockClear();
+  mockPoolInstance.getVersion
+    .mockReset()
+    .mockResolvedValue({ success: true, version: "2.6.0", build_date: "" });
+  mapepireVersionGate.reset();
 }
 
 function restoreConfig() {
@@ -730,7 +738,7 @@ describe("SourceManager – jdbc-options wiring", () => {
     ]);
   });
 
-  it("5.2 – registerSource works without jdbc-options", async () => {
+  it("5.2 – registerSource without jdbc-options sends only access=read only", async () => {
     const sm = new TestSourceManager();
     await sm.registerSource("prod", {
       host: "prod400",
@@ -741,7 +749,7 @@ describe("SourceManager – jdbc-options wiring", () => {
 
     const poolState = sm.getPoolsMap().get("prod");
     expect(poolState).toBeDefined();
-    expect(poolState!.config.jdbcOptions).toBeUndefined();
+    expect(poolState!.config.jdbcOptions).toEqual({ access: "read only" });
   });
 
   it("5.3 – different sources can have different jdbc-options", async () => {
@@ -770,7 +778,9 @@ describe("SourceManager – jdbc-options wiring", () => {
     expect(
       sm.getPoolsMap().get("staging")!.config.jdbcOptions?.libraries,
     ).toEqual(["STGLIB", "STGDATA"]);
-    expect(sm.getPoolsMap().get("prod")!.config.jdbcOptions).toBeUndefined();
+    expect(sm.getPoolsMap().get("prod")!.config.jdbcOptions).toEqual({
+      access: "read only",
+    });
   });
 
   it("5.4 – jdbc-options flows through to mapepire Pool on first query", async () => {
@@ -790,7 +800,7 @@ describe("SourceManager – jdbc-options wiring", () => {
     expect(poolArgs.opts?.libraries).toEqual(["DEVLIB", "DEVDATA"]);
   });
 
-  it("5.5 – source without jdbc-options does not pass opts to Pool", async () => {
+  it("5.5 – source without jdbc-options passes only access=read only to Pool", async () => {
     const sm = new TestSourceManager();
     await sm.registerSource("plain", {
       host: "plain400",
@@ -802,7 +812,7 @@ describe("SourceManager – jdbc-options wiring", () => {
 
     expect(MockPool).toHaveBeenCalledTimes(1);
     const poolArgs = MockPool.mock.calls[0]![0];
-    expect(poolArgs.opts).toBeUndefined();
+    expect(poolArgs.opts).toEqual({ access: "read only" });
   });
 
   it("5.6 – non-libraries JDBC options flow through on first query", async () => {
@@ -820,6 +830,7 @@ describe("SourceManager – jdbc-options wiring", () => {
     expect(poolArgs.opts).toEqual({
       naming: "system",
       "date format": "iso",
+      access: "read only",
     });
   });
 
@@ -848,10 +859,11 @@ describe("SourceManager – jdbc-options wiring", () => {
       naming: "system",
       libraries: ["ENVLIB"],
       "date format": "iso", // from YAML, not overridden by env
+      access: "read only",
     });
   });
 
-  it("5.8 – YAML jdbc-options alone (no env) reaches Pool unchanged", async () => {
+  it("5.8 – YAML jdbc-options alone (no env) reaches Pool, plus access=read only", async () => {
     delete process.env.DB2i_JDBC_OPTIONS;
 
     const sm = new TestSourceManager();
@@ -871,7 +883,193 @@ describe("SourceManager – jdbc-options wiring", () => {
     expect(poolArgs.opts).toEqual({
       libraries: ["YAMLLIB"],
       naming: "sql",
+      access: "read only",
     });
+  });
+
+  it("5.9 – a source with basic-query-only: false sends no access", async () => {
+    const sm = new TestSourceManager();
+    await sm.registerSource("admin", {
+      host: "dev400",
+      user: "u",
+      password: "p",
+      "basic-query-only": false,
+      "jdbc-options": { naming: "sql" },
+    });
+
+    await sm.executeQuery("admin", "SELECT 1 FROM SYSIBM.SYSDUMMY1");
+
+    expect(MockPool.mock.calls[0]![0].opts).toEqual({ naming: "sql" });
+    // Not basic-query-only: the server version does not matter.
+    expect(mockPoolInstance.getVersion).not.toHaveBeenCalled();
+  });
+
+  it("5.10 – a source follows IBMI_BASIC_QUERY_ONLY=false unless it sets basic-query-only", async () => {
+    process.env.IBMI_BASIC_QUERY_ONLY = "false";
+    const sm = new TestSourceManager();
+    await sm.registerSource("inherits", {
+      host: "h",
+      user: "u",
+      password: "p",
+    });
+    await sm.registerSource("protected", {
+      host: "h",
+      user: "u",
+      password: "p",
+      "basic-query-only": true,
+    });
+
+    expect(
+      sm.getPoolsMap().get("inherits")!.config.jdbcOptions,
+    ).toBeUndefined();
+    expect(sm.getPoolsMap().get("protected")!.config.jdbcOptions).toEqual({
+      access: "read only",
+    });
+  });
+
+  it("5.11 – a conflicting access on a basic-query-only source is refused", async () => {
+    const sm = new TestSourceManager();
+    await expect(
+      sm.registerSource("dev", {
+        host: "dev400",
+        user: "u",
+        password: "p",
+        "jdbc-options": { access: "all" },
+      }),
+    ).rejects.toThrow(
+      "Conflicting JDBC option access=all for source 'dev' (YAML jdbc-options): basic-query-only mode sends access=read only.",
+    );
+    expect(sm.getPoolsMap().get("dev")).toBeUndefined();
+  });
+
+  it("5.11b – DB2i_JDBC_OPTIONS access does not reach YAML sources", async () => {
+    // access=all for the built-in pool (to let execute_sql write) must not
+    // make sources writable, nor stop a basic-query-only one from loading.
+    process.env.DB2i_JDBC_OPTIONS = "access=all;naming=system";
+    process.env.IBMI_BASIC_QUERY_ONLY = "false";
+    const sm = new TestSourceManager();
+    await sm.registerSource("inherits", {
+      host: "h",
+      user: "u",
+      password: "p",
+    });
+    await sm.registerSource("protected", {
+      host: "h",
+      user: "u",
+      password: "p",
+      "basic-query-only": true,
+    });
+
+    expect(sm.getPoolsMap().get("inherits")!.config.jdbcOptions).toEqual({
+      naming: "system",
+    });
+    expect(sm.getPoolsMap().get("protected")!.config.jdbcOptions).toEqual({
+      naming: "system",
+      access: "read only",
+    });
+  });
+
+  it("5.12 – warns when a source opts out but its options still send access=read only", async () => {
+    const warn = vi.spyOn(logger, "warning");
+    const sm = new TestSourceManager();
+    await sm.registerSource("odd", {
+      host: "dev400",
+      user: "u",
+      password: "p",
+      "basic-query-only": false,
+      "jdbc-options": { access: "read only" },
+    });
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.anything(),
+      "Source 'odd' sets basic-query-only: false, but its JDBC options still send access=read only, so mapepire-server keeps the pool basic-query-only.",
+    );
+    warn.mockRestore();
+  });
+
+  it("5.13 – a basic-query-only pool on a server older than 2.6.0 fails closed", async () => {
+    mockPoolInstance.getVersion.mockResolvedValue({
+      success: true,
+      version: "2.5.1",
+    });
+    const sm = new TestSourceManager();
+    await sm.registerSource("old", {
+      host: "old400",
+      user: "u",
+      password: "p",
+    });
+
+    await expect(
+      sm.executeQuery("old", "SELECT 1 FROM SYSIBM.SYSDUMMY1"),
+    ).rejects.toThrow(
+      "mapepire-server 2.5.1 < required 2.6.0 for basic-query-only (source 'old')",
+    );
+    // The probe connection is released and the rest never opens.
+    expect(mockPoolInstance.end).toHaveBeenCalled();
+    expect(mockPoolInstance.init).toHaveBeenCalledTimes(1);
+  });
+
+  it("5.14 – the version is checked once per host and port", async () => {
+    const sm = new TestSourceManager();
+    await sm.registerSource("a", { host: "same400", user: "u", password: "p" });
+    await sm.registerSource("b", { host: "same400", user: "v", password: "q" });
+
+    await sm.executeQuery("a", "SELECT 1 FROM SYSIBM.SYSDUMMY1");
+    await sm.executeQuery("b", "SELECT 1 FROM SYSIBM.SYSDUMMY1");
+
+    expect(mockPoolInstance.getVersion).toHaveBeenCalledTimes(1);
+  });
+
+  it("5.15 – a source that opts out connects to a server that enforces basic-query-only: mapepire-server refuses statements, not the connection", async () => {
+    const sm = new TestSourceManager();
+    await sm.registerSource("admin", {
+      host: "bqo400",
+      user: "u",
+      password: "p",
+      "basic-query-only": false,
+    });
+
+    await expect(
+      sm.executeQuery("admin", "SELECT 1 FROM SYSIBM.SYSDUMMY1"),
+    ).resolves.toBeDefined();
+  });
+
+  it("5.15b – an init failure is reported as it is, never rewritten as a basic-query-only connect refusal", async () => {
+    mockPoolInstance.init.mockRejectedValueOnce(
+      new Error("Only basic queries are allowed"),
+    );
+    const sm = new TestSourceManager();
+    await sm.registerSource("admin", {
+      host: "bqo400",
+      user: "u",
+      password: "p",
+      "basic-query-only": false,
+    });
+
+    const error = await sm
+      .executeQuery("admin", "SELECT 1 FROM SYSIBM.SYSDUMMY1")
+      .catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).not.toMatch(
+      /only accepts basic-query-only connections/,
+    );
+  });
+
+  it("5.16 – a version failure does not hold back a pool with the same credentials and the other mode", async () => {
+    mockPoolInstance.getVersion.mockResolvedValue({
+      success: true,
+      version: "2.5.1",
+    });
+    const source = { host: "old400", user: "u", password: "p" };
+    const sm = new TestSourceManager();
+    await sm.registerSource("bqo", source);
+    await sm.registerSource("full", { ...source, "basic-query-only": false });
+
+    await expect(sm.executeQuery("bqo", "SELECT 1")).rejects.toThrow(
+      /required 2.6.0/,
+    );
+    await expect(sm.executeQuery("full", "SELECT 1")).resolves.toBeDefined();
   });
 });
 
@@ -984,7 +1182,11 @@ describe("AuthenticatedPoolManager – jdbcOptions wiring", () => {
 
     await createPool("token-with-creds");
 
-    const expected = { naming: "system", libraries: ["ENVLIB", "QGPL"] };
+    const expected = {
+      naming: "system",
+      libraries: ["ENVLIB", "QGPL"],
+      access: "read only",
+    };
     expect(getState("token-with-creds").poolConfig?.jdbcOptions).toEqual(
       expected,
     );
@@ -1002,14 +1204,18 @@ describe("AuthenticatedPoolManager – jdbcOptions wiring", () => {
 
     await createPool("token-no-creds");
 
-    const expected = { naming: "system", libraries: ["ENVLIB", "QGPL"] };
+    const expected = {
+      naming: "system",
+      libraries: ["ENVLIB", "QGPL"],
+      access: "read only",
+    };
     expect(getState("token-no-creds").poolConfig?.jdbcOptions).toEqual(
       expected,
     );
     expect(MockPool.mock.calls[0]![0].opts).toEqual(expected);
   });
 
-  it("7.3 – no jdbcOptions on per-user pool when env var is unset", async () => {
+  it("7.3 – only access=read only on per-user pool when env var is unset", async () => {
     clearServiceAccount();
     delete process.env.DB2i_JDBC_OPTIONS;
 
@@ -1017,20 +1223,31 @@ describe("AuthenticatedPoolManager – jdbcOptions wiring", () => {
 
     const { poolConfig } = getState("token-unset");
     expect(poolConfig).toBeDefined();
-    expect(poolConfig).not.toHaveProperty("jdbcOptions");
-    expect(MockPool.mock.calls[0]![0].opts).toBeUndefined();
+    expect(poolConfig?.jdbcOptions).toEqual({ access: "read only" });
+    expect(MockPool.mock.calls[0]![0].opts).toEqual({ access: "read only" });
   });
 
-  it("7.4 – no jdbcOptions on per-user pool when env var has no options", async () => {
+  it("7.4 – only access=read only on per-user pool when env var has no options", async () => {
     clearServiceAccount();
     process.env.DB2i_JDBC_OPTIONS = " ; ";
 
     await createPool("token-empty");
 
-    expect(getState("token-empty").poolConfig).not.toHaveProperty(
-      "jdbcOptions",
-    );
-    expect(MockPool.mock.calls[0]![0].opts).toBeUndefined();
+    expect(getState("token-empty").poolConfig?.jdbcOptions).toEqual({
+      access: "read only",
+    });
+    expect(MockPool.mock.calls[0]![0].opts).toEqual({ access: "read only" });
+  });
+
+  it("7.4b – per-user pool defaults to access=read call with IBMI_BASIC_QUERY_ONLY=false", async () => {
+    clearServiceAccount();
+    delete process.env.DB2i_JDBC_OPTIONS;
+    process.env.IBMI_BASIC_QUERY_ONLY = "false";
+
+    await createPool("token-full");
+
+    expect(MockPool.mock.calls[0]![0].opts).toEqual({ access: "read call" });
+    expect(mockPoolInstance.getVersion).not.toHaveBeenCalled();
   });
 
   it("7.5 – malformed options fail before credentials are stored", async () => {

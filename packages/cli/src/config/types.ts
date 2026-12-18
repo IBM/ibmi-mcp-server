@@ -32,8 +32,20 @@ export interface SystemConfig {
   keepSession?: boolean;
   /** Default schema/library for queries. */
   defaultSchema?: string;
-  /** Block mutation queries (INSERT, UPDATE, DELETE, DROP). */
-  readOnly: boolean;
+  /**
+   * Ask the Mapepire server for basic-query-only connections: it then
+   * refuses everything but SELECT / WITH over tables and views with
+   * unqualified built-in functions. Default: `true`. `--no-basic-query-only`
+   * overrides it for one command.
+   */
+  basicQueryOnly: boolean;
+  /**
+   * Run `ibmi validate`, `ibmi describe` and `ibmi related` on a second
+   * connection without basic-query-only, while `basicQueryOnly` is on:
+   * their fixed statements are a CALL or schema-qualified IBM i services,
+   * which basic-query-only refuses. Default: `true`.
+   */
+  builtinFullAccessTools: boolean;
   /** Require interactive confirmation before executing queries. */
   confirm: boolean;
   /** Query execution timeout in seconds. */

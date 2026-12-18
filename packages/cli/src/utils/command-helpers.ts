@@ -13,6 +13,7 @@ import type { RequestContext } from "@ibm/ibmi-mcp-server/context";
 import { loadConfig } from "../config/loader.js";
 import { resolveSystem } from "../config/resolver.js";
 import { connectSystem } from "./connection.js";
+import { withBasicQueryOnlyFlag } from "./basic-query-only.js";
 import {
   classifyError,
   ErrorCode,
@@ -168,7 +169,12 @@ export async function withConnection(
     let resolved: ResolvedSystem | undefined;
 
     try {
-      resolved = resolveSystem(opts["system"] as string | undefined);
+      // --basic-query-only / --no-basic-query-only override the system's
+      // setting for this command.
+      resolved = withBasicQueryOnlyFlag(
+        resolveSystem(opts["system"] as string | undefined),
+        opts,
+      );
       cleanup = await connectSystem(resolved, {
         fresh: opts["fresh"] === true,
       });

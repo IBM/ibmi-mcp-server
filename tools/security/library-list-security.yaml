@@ -10,6 +10,18 @@ sources:
     port: 8076
     ignore-unauthorized: false
 
+  # Tools that call schema-qualified IBM i services (table functions,
+  # procedures) are not basic queries, so mapepire-server refuses them on a
+  # basic-query-only connection. They run on this separate source instead.
+  # Their statements are fixed and every argument is a bound parameter.
+  ibmi-services:
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    port: 8076
+    ignore-unauthorized: false
+    basic-query-only: false
+
 tools:
   get_system_library_list_config:
     source: ibmi-security
@@ -18,8 +30,6 @@ tools:
       SELECT system_value
         FROM qsys2.system_value_info
         WHERE system_value_name = 'QSYSLIBL'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -33,8 +43,6 @@ tools:
       SELECT *
         FROM qsys2.library_list_info
         WHERE "TYPE" = 'SYSTEM'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -51,8 +59,6 @@ tools:
           AND system_object_name = 'CHGSYSLIBL' 
           AND object_type = '*CMD'
           AND authorization_name = '*PUBLIC'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -66,8 +72,6 @@ tools:
       SELECT system_value
         FROM qsys2.system_value_info
         WHERE system_value_name = 'QUSRLIBL'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -80,8 +84,6 @@ tools:
     statement: |
       SELECT *
         FROM qsys2.library_list_info
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -89,7 +91,8 @@ tools:
       category: "library-list"
 
   analyze_library_list_security:
-    source: ibmi-security
+    # Not a basic query (calls QSYS2.OBJECT_PRIVILEGES): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Analyze the security configuration of all libraries in the library list"
     statement: |
       SELECT libl.*, priv.*
@@ -103,8 +106,6 @@ tools:
                    )
              ) priv
         WHERE priv.authorization_user = '*PUBLIC'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -112,7 +113,8 @@ tools:
       category: "library-list-security"
 
   find_vulnerable_libraries:
-    source: ibmi-security
+    # Not a basic query (calls QSYS2.OBJECT_PRIVILEGES): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Identify libraries in the library list with *PUBLIC authority not set to *USE (potential security risk)"
     statement: |
       SELECT libl.system_schema_name AS lib_name, priv.authorization_user AS user_name,
@@ -128,8 +130,6 @@ tools:
         WHERE priv.authorization_user = '*PUBLIC' AND 
               priv.object_authority   <> '*USE'   AND
               libl.system_schema_name not in ('QTEMP')
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -137,7 +137,8 @@ tools:
       category: "library-list-security"
 
   check_library_security:
-    source: ibmi-security
+    # Not a basic query (calls QSYS2.OBJECT_PRIVILEGES): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: "Check the security configuration of a specific library"
     statement: |
       SELECT priv.*
@@ -153,8 +154,6 @@ tools:
         type: string
         description: "Name of the library to check"
         required: true
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true

@@ -185,6 +185,10 @@ function settingsDigest(
         sessionTechnique(config),
         process.env.DB2i_SSH_PORT ?? null,
         process.env.DB2i_JDBC_OPTIONS ?? null,
+        // A basic-query-only session is never reused without it, or the
+        // other way round (applySystemEnv sets these before a session).
+        process.env.IBMI_BASIC_QUERY_ONLY ?? null,
+        process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS ?? null,
         config.port,
         config.ignoreUnauthorized,
         trustPath,

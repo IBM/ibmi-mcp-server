@@ -21,7 +21,13 @@ import {
   renderError,
   renderMessage,
 } from "../formatters/output.js";
-import { ExitCode, UsageError, classifyError } from "../utils/exit-codes.js";
+import {
+  ErrorCode,
+  ExitCode,
+  UsageError,
+  classifyError,
+} from "../utils/exit-codes.js";
+import { MIGRATION_GUIDE_URL } from "../config/schema.js";
 import { connectSystem } from "../utils/connection.js";
 import { getFormat, createCliContext } from "../utils/command-helpers.js";
 import { sessionTechnique } from "../session/paths.js";
@@ -70,7 +76,7 @@ async function testSystemConnection(
     const { IBMiConnectionPool } =
       await import("@ibm/ibmi-mcp-server/services");
     await IBMiConnectionPool.executeQuery(
-      "VALUES 1",
+      "SELECT 1 FROM SYSIBM.SYSDUMMY1",
       [],
       createCliContext("system_test"),
     );
@@ -116,7 +122,7 @@ export function registerSystemCommand(program: Command): void {
           USER: sys.user,
           PORT: sys.port,
           TRANSPORT: transportOf(sys),
-          READ_ONLY: sys.readOnly ? "yes" : "no",
+          BASIC_QUERY_ONLY: sys.basicQueryOnly ? "yes" : "no",
           VERIFY_TLS: sys.ignoreUnauthorized ? "no" : "yes",
           DEFAULT: name === config.default ? "✓" : "",
         }));
@@ -162,7 +168,11 @@ export function registerSystemCommand(program: Command): void {
             : []),
           { PROPERTY: "keepSession", VALUE: String(sys.keepSession !== false) },
           { PROPERTY: "defaultSchema", VALUE: sys.defaultSchema ?? "(none)" },
-          { PROPERTY: "readOnly", VALUE: String(sys.readOnly) },
+          { PROPERTY: "basicQueryOnly", VALUE: String(sys.basicQueryOnly) },
+          {
+            PROPERTY: "builtinFullAccessTools",
+            VALUE: String(sys.builtinFullAccessTools),
+          },
           { PROPERTY: "confirm", VALUE: String(sys.confirm) },
           { PROPERTY: "timeout", VALUE: `${sys.timeout}s` },
           { PROPERTY: "maxRows", VALUE: String(sys.maxRows) },
@@ -215,7 +225,23 @@ export function registerSystemCommand(program: Command): void {
       "Open a new connection for each command instead of keeping a session",
     )
     .option("--description <desc>", "Description")
-    .option("--read-only", "Block mutation queries", false)
+    .option(
+      "--basic-query-only",
+      "Connect in basic-query-only mode: the server allows only queries (default)",
+    )
+    .option(
+      "--no-basic-query-only",
+      "Connect without basic-query-only mode, so statements can change data",
+    )
+    .option(
+      "--builtin-full-access-tools",
+      "Run validate, describe and related on a connection without basic-query-only (default)",
+    )
+    .option(
+      "--no-builtin-full-access-tools",
+      "Refuse validate, describe and related while basic-query-only is on",
+    )
+    .addOption(new Option("--read-only").hideHelp())
     .option("--default-schema <schema>", "Default schema/library")
     .option(
       "--verify-tls",
@@ -229,6 +255,18 @@ export function registerSystemCommand(program: Command): void {
     )
     .action(async (name: string, opts, cmd: Command) => {
       const format = getFormat(cmd);
+      if (opts["readOnly"] === true) {
+        renderError(
+          new UsageError(
+            `--read-only was removed in 0.8.0; use --basic-query-only (the default). See ${MIGRATION_GUIDE_URL}`,
+          ),
+          format,
+          undefined,
+          ErrorCode.USAGE_ERROR,
+        );
+        process.exitCode = ExitCode.USAGE;
+        return;
+      }
       try {
         let host = opts["host"] as string | undefined;
         let user = opts["user"] as string | undefined;
@@ -298,7 +336,8 @@ export function registerSystemCommand(program: Command): void {
           ...(opts["keepSession"] === false ? { keepSession: false } : {}),
           description: opts["description"] as string | undefined,
           defaultSchema: opts["defaultSchema"] as string | undefined,
-          readOnly: opts["readOnly"] as boolean,
+          basicQueryOnly: opts["basicQueryOnly"] !== false,
+          builtinFullAccessTools: opts["builtinFullAccessTools"] !== false,
           confirm: false,
           timeout: 60,
           maxRows: 5000,

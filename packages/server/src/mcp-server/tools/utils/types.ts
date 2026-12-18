@@ -143,4 +143,13 @@ export interface ToolDefinition<
    * Defaults to true (tool is registered).
    */
   enabled?: boolean | (() => boolean);
+
+  /**
+   * The tool's fixed statements need a connection without basic-query-only
+   * (a `CALL`, or a schema-qualified IBM i service). While the built-in pool
+   * is basic-query-only, the tool is registered only with
+   * `IBMI_BUILTIN_FULL_ACCESS_TOOLS`, and then runs on the full-access
+   * built-in pool (its logic passes `fullAccess: true` to the query router).
+   */
+  requiresFullAccess?: boolean;
 }

@@ -25,6 +25,9 @@ sources:
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
+    # QSYS2.ACTIVE_JOB_INFO is a schema-qualified table function, which a
+    # basic-query-only connection refuses
+    basic-query-only: false
 
 # Define your SQL tools
 tools:
@@ -47,6 +50,8 @@ toolsets:
     tools:
       - list_active_jobs
 ```
+
+Sources are [basic-query-only](/server-config/basic-query-only) by default: mapepire-server allows only SELECT or WITH over tables and views, with unqualified built-in functions. This tool calls the table function `QSYS2.ACTIVE_JOB_INFO`, so its source sets `basic-query-only: false`. A tool that reads only tables and catalog views (such as `QSYS2.SYSTABLES`) can stay on a basic-query-only source.
 
 The server verifies the TLS certificate of your IBM i. If it is self-signed, set `ca-file` or `server-cert-file` on the source, as described in [Sources](/sql-tools/sources).
 
@@ -783,6 +788,10 @@ This file also showcases essential SQL patterns for IBM i development:
 
 Here are proven patterns for working with IBM i system services:
 
+<Note>
+Several of these patterns call schema-qualified table functions such as `TABLE(QSYS2.SYSTEM_STATUS())` or `TABLE(QSYS2.OBJECT_STATISTICS(...))`. A basic-query-only source refuses them when called, so put those tools on a source with `basic-query-only: false`, like the one in [Your First SQL Tool](#your-first-sql-tool).
+</Note>
+
 ### System Information Queries
 
 ```yaml
@@ -934,7 +943,9 @@ tools:
 
 ### Security Configuration
 
-Tools are read-only by default, so a file with a statement other than `SELECT` or `WITH` fails to load. Set `readOnly: false` only on tools that write. Stating `readOnly: true` has the same effect as leaving it out:
+What a statement may do is decided by its source, which is basic-query-only by default. A tool whose statement writes still loads, but on a basic-query-only source it is refused when called, and loading logs a warning such as `Tool 'purge_rows' runs a DELETE statement on source 'ibmi-system', which is basic-query-only, so mapepire-server will refuse it. Point the tool at a source with basic-query-only: false if it needs one.` Put tools that write or call schema-qualified IBM i services on a separate source with `basic-query-only: false`, and keep everything else on a basic-query-only source. `annotations.readOnlyHint` follows the source unless you set it.
+
+The `security` block adds extra checks (`maxQueryLength`, `forbiddenKeywords`); `security.readOnly` was removed in 0.8.0 and fails the load (see the [migration guide](/migration/basic-query-only)). This tool reads the catalog view `QSYS2.USER_INFO`, so it runs on a basic-query-only source:
 
 ```yaml
 tools:
@@ -942,7 +953,7 @@ tools:
     source: ibmi-system
     description: "User profile information (requires authority)"
     security:
-      readOnly: true
+      forbiddenKeywords: ["DELETE", "UPDATE"]
     parameters:
       - name: user_profile
         type: string
@@ -1040,6 +1051,23 @@ MCP_LOG_LEVEL=debug TOOLS_YAML_PATH=my-tools.yaml npm run start:http
     ping your-ibmi-host
     telnet your-ibmi-host 8076
     ```
+  </Accordion>
+
+  <Accordion title="Statement Refused by Basic-Query-Only Mode" icon="ban">
+    **Problem**: A call fails with JSON-RPC error `-32005` and `Statement refused by mapepire-server basic-query-only mode. Only basic queries are allowed: SELECT or WITH over tables and views, with unqualified built-in functions.`
+
+    **Solution**: The tool's source is basic-query-only, and the statement writes, runs CALL, or calls a schema-qualified function or table function. Point the tool at a source with `basic-query-only: false`:
+
+    ```yaml
+    sources:
+      ibmi-services:
+        host: ${DB2i_HOST}
+        user: ${DB2i_USER}
+        password: ${DB2i_PASS}
+        basic-query-only: false  # calls QSYS2.ACTIVE_JOB_INFO
+    ```
+
+    See [Refused statements](/server-config/basic-query-only#refused-statements).
   </Accordion>
 </AccordionGroup>
 

@@ -27,9 +27,41 @@ export interface YamlToolParameter {
 
 /** Security config from a YAML tool. */
 export interface YamlToolSecurity {
-  readOnly?: boolean;
   maxQueryLength?: number;
   forbiddenKeywords?: string[];
+}
+
+/** The migration guide named by the error for a removed setting. */
+const MIGRATION_GUIDE_URL =
+  "https://ibm-d95bab6e.mintlify.app/migration/basic-query-only";
+
+/**
+ * Refuses a tool that sets `security.readOnly`, removed in 0.8.0, with the
+ * message the server gives: an operator who relied on it must not run
+ * without the protection they expected.
+ */
+function rejectRemovedToolSettings(
+  tools: Record<string, unknown> | undefined,
+  filePath: string,
+): void {
+  const problems = Object.entries(tools ?? {})
+    .filter(([, tool]) => {
+      const security = (tool as { security?: unknown } | null)?.security;
+      return (
+        security !== null &&
+        typeof security === "object" &&
+        Object.prototype.hasOwnProperty.call(security, "readOnly")
+      );
+    })
+    .map(([name, tool]) => {
+      const source = (tool as { source?: unknown }).source;
+      return `tools.${name}.security.readOnly was removed in 0.8.0: basic-query-only is now set on the source (sources.${typeof source === "string" ? source : "<source>"}.basic-query-only, default true). See ${MIGRATION_GUIDE_URL}`;
+    });
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid YAML tool file ${filePath}: ${problems.join("; ")}`,
+    );
+  }
 }
 
 /** A single tool definition loaded from YAML. */
@@ -89,6 +121,10 @@ export function loadYamlFile(filePath: string): YamlToolsConfig {
     );
   }
   const parsed = loaded as Record<string, unknown>;
+  rejectRemovedToolSettings(
+    parsed["tools"] as Record<string, unknown> | undefined,
+    resolved,
+  );
 
   return {
     tools: normalizeTools(

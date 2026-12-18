@@ -34,7 +34,15 @@ function buildLegacySystemConfig(): SystemConfig | null {
     ...(sshKey ? { sshKey } : {}),
     ...(sshHostKeySha256 ? { sshHostKeySha256 } : {}),
     port: SystemConfigSchema.shape.port.parse(process.env["DB2i_PORT"]),
-    readOnly: false,
+    // As the MCP server reads them: on unless false / 0, off unless true / 1.
+    basicQueryOnly: !["false", "0"].includes(
+      (process.env["IBMI_BASIC_QUERY_ONLY"] ?? "").trim().toLowerCase(),
+    ),
+    builtinFullAccessTools: !["false", "0"].includes(
+      (process.env["IBMI_BUILTIN_FULL_ACCESS_TOOLS"] ?? "")
+        .trim()
+        .toLowerCase(),
+    ),
     confirm: false,
     timeout: 60,
     maxRows: 5000,

@@ -19,7 +19,7 @@ Authentication happens at three points:
 
 **The assistant holds tokens, not the password.** A short-lived access token goes with every request, and a refresh token gets new ones without asking the person again. Both are only usable against this server.
 
-**Every statement runs as the person.** Each signed-in person has their own IBM i connection under their own profile. Object authority, job logs and auditing work exactly as they do for any other sign-on.
+**Every statement runs as the person.** Each signed-in person has their own IBM i connection under their own profile. Object authority, job logs and auditing work exactly as they do for any other sign-on. By default the connection is also [basic-query-only](/server-config/basic-query-only): Mapepire allows only basic queries on it, whatever the profile's authority. A tool whose source sets `basic-query-only: false` runs on a [second connection](/server-config/oauth-reference#second-connection) that, by default, has the profile's full authority.
 
 ## Passwords
 
@@ -44,7 +44,7 @@ Restarting the server signs everyone out.
 
 ## What the IBM i sees
 
-Each person's work runs in a database server job under their own profile. The job's client application name is `ibmi-mcp/<grantId>`, and the same id appears in the MCP server's log, so you can match an IBM i job to a sign-in.
+Each person's work runs in a database server job under their own profile. The job's client application name is `ibmi-mcp/<grantId>` (`ibmi-mcp/<grantId>/alt` for a second connection), and the same id appears in the MCP server's log, so you can match an IBM i job to a sign-in.
 
 ## Hardening checklist
 

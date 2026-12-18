@@ -4,6 +4,11 @@
  */
 
 import { z } from "zod";
+
+/** The migration guide named by the errors for removed settings. */
+export const MIGRATION_GUIDE_URL =
+  "https://ibm-d95bab6e.mintlify.app/migration/basic-query-only";
+
 /**
  * Default Mapepire daemon port.
  * Keep in sync with server `DEFAULT_MAPEPIRE_PORT` / mapepire-js `DEFAULT_PORT`.
@@ -43,7 +48,11 @@ export const SystemConfigSchema = z
     sshTechnique: z.enum(["tcp", "cli"]).optional(),
     keepSession: z.boolean().optional(),
     defaultSchema: z.string().optional(),
-    readOnly: z.boolean().default(false),
+    // Removed in 0.8.0: kept only to refuse it with a message that names
+    // the replacement, instead of dropping it silently.
+    readOnly: z.unknown().optional(),
+    basicQueryOnly: z.boolean().default(true),
+    builtinFullAccessTools: z.boolean().default(true),
     confirm: z.boolean().default(false),
     timeout: z.coerce.number().int().positive().default(60),
     maxRows: z.coerce.number().int().positive().default(5000),
@@ -55,6 +64,10 @@ export const SystemConfigSchema = z
     path: ["caFile"],
     message:
       "caFile says what to verify the certificate against, and ignoreUnauthorized: true turns verification off. Remove one of them.",
+  })
+  .refine((system) => system.readOnly === undefined, {
+    path: ["readOnly"],
+    message: `readOnly was removed in 0.8.0: use basicQueryOnly (default true); the IBM i Mapepire server now refuses anything other than a basic query. See ${MIGRATION_GUIDE_URL}`,
   });
 
 /** Valid output format values. */

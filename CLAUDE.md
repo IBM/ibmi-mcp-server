@@ -136,7 +136,7 @@ Paths are relative to `packages/server/src/ibmi-mcp-server/`:
 - **Query router** (`services/queryRouter.ts`) - The one place a tool's SQL leaves from. Built-in tools and the YAML tool factory call its `executeQuery` / `executeQueryWithPagination`, never a pool. It picks the caller's own IBM i connection (built-in sign-on) or a pool (every other mode).
 - **SourceManager** (`services/sourceManager.ts`) - Mapepire connection pooling
 - **Grant manager** (`oauth/grantManager.ts`) - Built-in sign-on only: one Mapepire connection per signed-on user, sealed passwords, token rotation, idle close and reconnect
-- **SqlSecurityValidator** (`utils/security/sqlSecurityValidator.ts`) - Enforces read-only queries by default
+- **SqlSecurityValidator** (`utils/security/sqlSecurityValidator.ts`) - Maximum query length and forbidden keywords only. Which statements may run is decided by mapepire-server on basic-query-only connections (`access=read only`, mapepire-server 2.6.0+); the settings, JDBC `access` handling, version check and refusal mapping are in `services/basicQueryOnly.ts`
 - **ToolProcessor** (`utils/config/toolProcessor.ts`) - YAML tool hydration and registration
 
 ### Authentication
@@ -144,7 +144,7 @@ Paths are relative to `packages/server/src/ibmi-mcp-server/`:
 `MCP_AUTH_MODE` selects HTTP authentication (the stdio transport never authenticates):
 
 - `none` (default) - local development.
-- `oauth` with `OAUTH_ISSUER_URL` unset - **built-in IBM i sign-on**. The server is its own OAuth 2.1 authorization server (`packages/server/src/ibmi-mcp-server/oauth/`): users sign on with an IBM i user profile at a page it serves, and every tool runs SQL on a Mapepire connection signed on as that user. No service pool exists, `DB2i_PASS` must be unset, and a tool call without a sign-on throws. The resource-server side and the startup refusals are in `packages/server/src/mcp-server/transports/auth/builtinOAuth.ts`.
+- `oauth` with `OAUTH_ISSUER_URL` unset - **built-in IBM i sign-on**. The server is its own OAuth 2.1 authorization server (`packages/server/src/ibmi-mcp-server/oauth/`): users sign on with an IBM i user profile at a page it serves, and every tool runs SQL on a Mapepire connection signed on as that user. No service pool exists, `DB2i_PASS` must be unset, and a tool call without a sign-on throws. Each grant may also get an alternate connection with the opposite basic-query-only setting, opened on demand inside a token refresh, for sources whose `basic-query-only` differs and the built-ins that need full access. The resource-server side and the startup refusals are in `packages/server/src/mcp-server/transports/auth/builtinOAuth.ts`.
 - `oauth` with `OAUTH_ISSUER_URL` set - **external authorization server**. The server only verifies JWT access tokens (`transports/auth/oauth.ts`); all SQL runs as the `DB2i_USER` service account.
 - `ibmi` - deprecated IBM i token authentication (`/api/v1/auth`).
 
@@ -178,7 +178,7 @@ Follow the existing tools in `packages/server/src/ibmi-mcp-server/tools/` (e.g. 
 1. Add tool definition to appropriate `tools/**/*.yaml` file
 2. Use parameter binding (`:param_name`) - never string interpolation
 3. Include `FETCH FIRST N ROWS ONLY` for result limiting
-4. Set `readOnlyHint: true` for SELECT queries
+4. Set `readOnlyHint: true` for SELECT queries. Sources are basic-query-only by default; a tool that writes or calls a schema-qualified IBM i service (table function, `CALL`) goes on a source with `basic-query-only: false` (see `tools/README.md#basic-query-only-audit`)
 5. Run `npm run validate -- --tools <file.yaml>` to check syntax
 
 ## Testing
@@ -210,6 +210,8 @@ Key variables (set in `.env` or environment):
 | `OAUTH_*` (others) | Built-in sign-on policy: `OAUTH_SIGNON_ALLOWED_CIDRS`, `OAUTH_CODE_ADDRESS_BINDING`, `OAUTH_GRANT_MAX_HOURS`, `OAUTH_IDLE_CLOSE_MINUTES`, `OAUTH_MAX_CONNECTIONS`, `OAUTH_ALLOWED_PROFILES`, `OAUTH_ALLOW_PRIVILEGED_PROFILES`, `OAUTH_SIGNON_MAX_FAILURES`, `OAUTH_ALLOW_LOOPBACK_REDIRECTS`, `OAUTH_REDIRECT_URIS`, `OAUTH_ADMIN_SOCKET` |
 | `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` | PEM files; with both set the HTTP server listens with TLS (any auth mode) |
 | `MCP_TRUSTED_PROXIES` | IP addresses / CIDR ranges of reverse proxies whose `X-Forwarded-*` headers are believed |
+| `IBMI_BASIC_QUERY_ONLY` | Basic-query-only mode (default on; only `false`/`0` turn it off) for the built-in pool and YAML sources without `basic-query-only`. `IBMI_EXECUTE_SQL_READONLY` was removed and stops startup |
+| `IBMI_BUILTIN_FULL_ACCESS_TOOLS` | Run `describe_sql_object`, `get_related_objects`, `validate_query` on a second built-in pool without basic-query-only (default off; they are not registered otherwise while the built-in pool is basic-query-only) |
 
 ## Code Style
 

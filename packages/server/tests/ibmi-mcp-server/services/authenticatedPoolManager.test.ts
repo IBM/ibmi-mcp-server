@@ -23,7 +23,14 @@ const { mockPoolInstance, mockQueryInstance, MockPool } = vi.hoisted(() => {
     query,
     // The pool picks one of these connections for each statement: one
     // ready job, which starts every statement through `query`.
-    jobs: [{ getStatus: () => "ready", query }],
+    jobs: [
+      {
+        getStatus: () => "ready",
+        query,
+        // The pools are basic-query-only and check the server version.
+        getVersion: async () => ({ success: true, version: "2.6.0" }),
+      },
+    ],
   };
   return {
     mockPoolInstance,

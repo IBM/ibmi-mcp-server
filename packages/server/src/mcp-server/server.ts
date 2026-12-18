@@ -17,6 +17,8 @@ import {
   logOperationSuccess,
 } from "@/utils/internal/logging-helpers.js";
 import { registerAllTools } from "@/mcp-server/tools/index.js";
+import { builtinFullAccessNotice } from "@/ibmi-mcp-server/tools/index.js";
+import { logger } from "@/utils/internal/logger.js";
 import {
   assertAuthModeSupported,
   createBuiltinMapepireClient,
@@ -124,6 +126,12 @@ export async function initializeAndStartServer(): Promise<RunningServer> {
   const signOnClient = config.oauth.builtin
     ? createBuiltinMapepireClient()
     : undefined;
+
+  // Once, here: server instances are built per request.
+  const fullAccessNotice = builtinFullAccessNotice();
+  if (fullAccessNotice) {
+    logger.info(context, fullAccessNotice);
+  }
 
   await loadSQLTools();
   // Build one instance now, so that a registration error (two tools with the

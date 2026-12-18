@@ -34,8 +34,6 @@ tools:
         type: string
         description: "Filter by currency status (e.g., 'UPDATE AVAILABLE', 'CURRENT', '*ALL')"
         default: "*ALL"
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -68,8 +66,6 @@ tools:
         type: integer
         description: "Minimum number of levels behind to include in results (1-100)"
         default: 1
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -95,8 +91,6 @@ tools:
         type: string
         description: "PTF group name or prefix (e.g., 'SF99730', 'SF997'), 2-10 characters"
         required: true
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -126,8 +120,6 @@ tools:
         type: string
         description: "Filter by release (e.g., 'R740', 'R750') or '*ALL'"
         default: "*ALL"
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -151,8 +143,6 @@ tools:
         MAX(P.PTF_GROUP_LEVEL_AVAILABLE - P.PTF_GROUP_LEVEL_INSTALLED) AS MAX_LEVELS_BEHIND
       FROM iLevel, SYSTOOLS.GROUP_PTF_CURRENCY P
       WHERE PTF_GROUP_RELEASE = 'R' CONCAT iVersion CONCAT iRelease CONCAT '0'
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -185,8 +175,6 @@ tools:
         type: integer
         description: "Number of levels behind to consider critical (1-100, default: 5)"
         default: 5
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true

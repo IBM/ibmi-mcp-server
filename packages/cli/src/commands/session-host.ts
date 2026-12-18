@@ -100,8 +100,9 @@ async function runSessionHost(): Promise<void> {
       idleTimeoutMs: idleTimeoutMs(),
       sharedJob: poolSize === 1,
       connect: async () => {
+        // A basic query: the connection may be basic-query-only.
         await IBMiConnectionPool.executeQuery(
-          "VALUES 1",
+          "SELECT 1 FROM SYSIBM.SYSDUMMY1",
           [],
           createCliContext("session_open"),
         );
@@ -111,18 +112,22 @@ async function runSessionHost(): Promise<void> {
         const params = request.params as Parameters<
           typeof IBMiConnectionPool.executeQuery
         >[1];
+        // The full-access built-in pool opens on its first statement.
+        const pool = request.fullAccess ? [{ fullAccess: true }] : [];
         return request.paginate
           ? IBMiConnectionPool.executeQueryWithPagination(
               request.sql,
               params,
               ctx,
               request.rowsToFetch,
+              ...pool,
             )
           : IBMiConnectionPool.executeQuery(
               request.sql,
               params,
               ctx,
               request.rowsToFetch,
+              ...pool,
             );
       },
       close: () => IBMiConnectionPool.close(),

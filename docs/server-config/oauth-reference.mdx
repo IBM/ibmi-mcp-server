@@ -23,8 +23,10 @@ Used when `MCP_AUTH_MODE=oauth` and `OAUTH_ISSUER_URL` is not set.
 | `OAUTH_ALLOWED_PROFILES` | all not starting with `Q` | Comma-separated profiles allowed to sign on. `DEV*` matches a prefix. `Q` profiles must be listed by exact name. |
 | `OAUTH_ALLOW_PRIVILEGED_PROFILES` | `false` | Allow profiles with `*ALLOBJ` or `*SECADM`. |
 | `OAUTH_GRANT_MAX_HOURS` | `12` | How long a sign-in lasts, counted from when the person signed in. |
-| `OAUTH_IDLE_CLOSE_MINUTES` | `10` | Idle time before a person's IBM i connection is closed. Access tokens last this plus 5 minutes. |
-| `OAUTH_MAX_CONNECTIONS` | `50` | IBM i connections open at once. |
+| `OAUTH_IDLE_CLOSE_MINUTES` | `10` | Idle time before a person's IBM i connection is closed. A person's second connection (see [Second connection](#second-connection)) is closed after the same idle time, counted on its own. Access tokens last this plus 5 minutes. |
+| `OAUTH_MAX_CONNECTIONS` | `50` | IBM i connections open at once, second connections included. |
+| `IBMI_BASIC_QUERY_ONLY` | `true` | Each person's connection is [basic-query-only](/server-config/basic-query-only): mapepire-server 2.6.0 or later allows only basic queries. `false` gives it `access=read call` instead. |
+| `IBMI_BUILTIN_FULL_ACCESS_TOOLS` | `false` | `true` registers `describe_sql_object`, `get_related_objects` and `validate_query` while connections are basic-query-only; they run on the person's second connection. |
 | `OAUTH_SIGNON_MAX_FAILURES` | `2` | Wrong passwords in a row before a profile is blocked on this server. Minimum `1`. |
 | `OAUTH_CODE_ADDRESS_BINDING` | `strict` | The client must exchange its sign-in code from the address the browser signed in from. `audit` only logs a mismatch. |
 | `OAUTH_ALLOW_LOOPBACK_REDIRECTS` | `true` | Accept `http://localhost`, `127.0.0.1` and `[::1]` redirects, as desktop clients use. Set `false` on machines shared by several people. |
@@ -105,7 +107,20 @@ With IBM i sign-on, every tool runs on the connection of the person who calls it
 - A source's `host` must be `${DB2i_HOST}`. Its `port` and `ignore-unauthorized` aren't used.
 - A source can't set `jdbc-options`. Use `DB2i_JDBC_OPTIONS`.
 - Only `${DB2i_HOST}` and `${DB2i_PORT}` may appear in a tool file (outside `user` and `password`).
-- `execute_sql` stays read-only by default, on top of the person's own IBM i authority.
+- A source may set `basic-query-only`. A source whose setting differs from `IBMI_BASIC_QUERY_ONLY` runs on the person's [second connection](#second-connection). The server logs those sources at startup: `Sources that run on the signed-on user's second IBM i connection (basic-query-only differs): <names>`.
+- `execute_sql` stays basic-query-only by default, on top of the person's own IBM i authority.
+
+## Second connection
+
+Each person has a primary IBM i connection, opened at sign-in, that follows `IBMI_BASIC_QUERY_ONLY`. A second connection with the opposite setting serves YAML sources whose `basic-query-only` differs from that, and, with `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`, `describe_sql_object`, `get_related_objects` and `validate_query`. With the default settings the second connection has no `access` property: it runs with the person's full IBM i authority.
+
+- It opens on demand, at a token refresh, because only a refresh can unseal the person's password. The first call that needs it fails with `This tool runs on a second IBM i connection of your sign-on, which opens at your client's next token refresh. Retry the call.` The retry makes the client refresh, the refresh opens the connection, and the client sends the call again.
+- People who never call such a tool never get a second connection.
+- It has its own idle close (`OAUTH_IDLE_CLOSE_MINUTES`), counts toward `OAUTH_MAX_CONNECTIONS`, and closes when the sign-in ends.
+- Its IBM i job's client application name is `ibmi-mcp/<grantId>/alt`.
+- If it can't be opened, the sign-in and the primary connection stay; calls that need it get the reason for a while. See [Troubleshooting](/server-config/oauth-troubleshooting#second-connection).
+
+See [Built-in IBM i sign-on](/server-config/basic-query-only#built-in-ibm-i-sign-on) for details.
 
 ## Sign-on blocking
 
@@ -134,7 +149,7 @@ ibmi-mcp-server --admin "revoke MYUSER"     # every sign-in of the profile
 ibmi-mcp-server --admin "revoke <grantId>"  # one sign-in
 ```
 
-A *grant* is one sign-in. Its `grantId` is in the server's log lines and in the IBM i job's client application name (`ibmi-mcp/<grantId>`).
+A *grant* is one sign-in. Its `grantId` is in the server's log lines and in the IBM i job's client application name (`ibmi-mcp/<grantId>`, or `ibmi-mcp/<grantId>/alt` for the [second connection](#second-connection)).
 
 In a container: `docker exec <container> node packages/server/dist/index.js --admin "status"`. `revoke` ends the sign-in at once and closes its IBM i job. To lock someone out for good, also disable the profile on the IBM i.
 
@@ -171,6 +186,7 @@ Each event is one log record with an `event` field. No record holds a password, 
 | `connection_closed` | `reason`: `idle`, `no_pong`, `lost`, `abandoned` |
 | `statement_abandoned` | A statement passed 120 seconds |
 | `reconnect_ok`, `reconnect_rejected`, `reconnect_unavailable` | Reconnect after an idle close |
+| `alternate_opened`, `alternate_closed`, `alternate_failed` | The [second connection](#second-connection) opened; closed (`reason`: `idle`, `grant_ended`); could not be opened (`reason`) |
 | `grant_ended` | A sign-in ended; `reason` says why |
 | `profile_unblocked`, `admin_command` | Admin socket |
 
