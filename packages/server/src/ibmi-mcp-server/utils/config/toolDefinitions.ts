@@ -19,6 +19,10 @@ import {
   withRequestContext,
 } from "@/utils/internal/index.js";
 import { JsonRpcErrorCode, McpError } from "@/types-global/errors.js";
+import {
+  markToolHandlerEntered,
+  markToolHandlerFailed,
+} from "@/mcp-server/protocolLogging.js";
 
 // Import shared schemas from centralized location
 import {
@@ -337,7 +341,9 @@ export function createHandlerFromDefinition<
   TOutputSchema extends ZodObject<ZodRawShape>,
 >(definition: ToolDefinition<TInputSchema, TOutputSchema>) {
   return async (rawParams: unknown): Promise<CallToolResult> => {
+    const requestContext = markToolHandlerEntered();
     const handlerContext = requestContextService.createRequestContext({
+      parentContext: getRequestContext(),
       operation: `tool:${definition.name}`,
       toolName: definition.name,
     });
@@ -364,6 +370,7 @@ export function createHandlerFromDefinition<
           structuredContent: output,
         } satisfies CallToolResult;
       } catch (error) {
+        markToolHandlerFailed(requestContext);
         const capturedContext =
           getRequestContext() ?? handlerContext ?? undefined;
         const handledError = ErrorHandler.handleError(error, {

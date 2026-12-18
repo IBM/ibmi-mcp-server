@@ -50,6 +50,7 @@ import {
   createHttpAuth,
   type HttpAuth,
 } from "../auth/index.js";
+import { logProtocolError } from "../../protocolLogging.js";
 import { clientAddress } from "./clientAddress.js";
 import { httpErrorHandler } from "./httpErrorHandler.js";
 import { HonoNodeBindings } from "./httpTypes.js";
@@ -359,20 +360,26 @@ export function createHttpApp(
   // The SDK handler owns the whole MCP endpoint: POST for both protocol
   // eras, 405 for GET and DELETE (there are no sessions and no standalone
   // SSE stream), 415 for a non-JSON body. Its Response is returned as-is.
-  app.all(MCP_ENDPOINT_PATH, (c) =>
-    withRequestContext(
+  app.all(MCP_ENDPOINT_PATH, (c) => {
+    const authInfo = authContext.getStore()?.authInfo;
+    const subject = authInfo?.extra?.subject;
+    return withRequestContext(
       requestContextService.createRequestContext({
         operation: "handleMcpRequest",
         transport: "http",
+        clientAddress: clientAddress(c),
+        userAgent: c.req.header("user-agent")?.slice(0, 256),
+        clientId: authInfo?.clientId,
+        subject: typeof subject === "string" ? subject : undefined,
       }),
       () =>
         mcpHandler.fetch(c.req.raw, {
           // Handlers read this as ctx.http.authInfo. The AsyncLocalStorage
           // authContext set by the auth middleware stays in effect too.
-          authInfo: authContext.getStore()?.authInfo,
+          authInfo,
         }),
-    ),
-  );
+    );
+  });
 
   logger.info(transportContext, "Hono application setup complete.");
   return app;
@@ -402,8 +409,9 @@ export async function startHttpTransport(
 
   const handler = createMcpHandler(createServerInstance, {
     onerror: (error) =>
-      logger.warning(
-        { ...transportContext, err: error },
+      logProtocolError(
+        error,
+        transportContext,
         "MCP handler reported an error.",
       ),
   });

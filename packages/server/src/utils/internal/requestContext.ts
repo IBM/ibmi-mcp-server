@@ -18,12 +18,32 @@ export interface RequestContext {
 }
 
 /**
+ * Fields that say who made a request and which MCP request it is. A child
+ * context inherits them from its parent, so every log line of a request
+ * names its caller.
+ */
+const INHERITED_FIELDS = [
+  "transport",
+  "clientAddress",
+  "userAgent",
+  "clientId",
+  "subject",
+  "clientName",
+  "clientVersion",
+  "mcpMethod",
+  "mcpRequestId",
+  "mcpProtocolVersion",
+  "toolName",
+] as const;
+
+/**
  * Options for creating a new RequestContext.
  */
 export interface CreateRequestContextOptions {
   /**
-   * An optional parent context. If provided, the new context will inherit the
-   * `requestId` and `traceId` from the parent, creating a logical link.
+   * An optional parent context. If provided, the new context inherits the
+   * parent's `requestId`, `traceId` and the caller fields in
+   * `INHERITED_FIELDS`, creating a logical link.
    */
   parentContext?: RequestContext | Record<string, unknown>;
   /**
@@ -52,11 +72,25 @@ export function createRequestContext(
       ? parentContext.requestId
       : generateShortAlphanumericId();
 
+  const inherited: Record<string, unknown> = {};
+  for (const field of INHERITED_FIELDS) {
+    if (parentContext?.[field] !== undefined) {
+      inherited[field] = parentContext[field];
+    }
+  }
+
   const context: RequestContext = {
     requestId: baseRequestId,
     timestamp: new Date().toISOString(),
+    ...inherited,
     ...additionalContext,
   };
+  // A field passed as undefined does not erase the inherited value.
+  for (const field of INHERITED_FIELDS) {
+    if (context[field] === undefined && inherited[field] !== undefined) {
+      context[field] = inherited[field];
+    }
+  }
 
   const activeSpan = trace.getActiveSpan();
   if (activeSpan) {

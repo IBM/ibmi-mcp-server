@@ -17,10 +17,16 @@ import type {
 import { JsonRpcErrorCode, McpError } from "../../../types-global/errors.js";
 import {
   ErrorHandler,
+  getRequestContext,
   requestContextService,
   measureToolExecution,
+  withRequestContext,
   type RequestContext,
 } from "../../../utils/index.js";
+import {
+  markToolHandlerEntered,
+  markToolHandlerFailed,
+} from "../../protocolLogging.js";
 import type {
   ToolDefinition,
   ToolAnnotations,
@@ -109,23 +115,30 @@ export function createHandler<TInput, TOutput>(
     input: TInput,
     sdkContext: SdkContext,
   ): Promise<CallToolResult> => {
+    const requestContext = markToolHandlerEntered();
     // Create the application's internal logger/tracing context
     const appContext = requestContextService.createRequestContext({
+      parentContext: getRequestContext(),
       operation: "HandleToolRequest",
-      additionalContext: { toolName, input },
+      toolName,
     });
 
     try {
-      const result = await measureToolExecution(
-        toolName,
-        () => logic(input, appContext, sdkContext),
-        input,
+      const result = await withRequestContext(appContext, () =>
+        measureToolExecution(
+          toolName,
+          () => logic(input, appContext, sdkContext),
+          input,
+        ),
       );
 
       // The built-in tools report a failure in their result
       // ({ success: false, error }) instead of throwing.
       const failed =
         (result as { success?: unknown } | null)?.success === false;
+      if (failed) {
+        markToolHandlerFailed(requestContext);
+      }
 
       return {
         structuredContent: result as Record<string, unknown>,
@@ -133,6 +146,7 @@ export function createHandler<TInput, TOutput>(
         ...(failed && { isError: true }),
       };
     } catch (error: unknown) {
+      markToolHandlerFailed(requestContext);
       const mcpError = ErrorHandler.handleError(error, {
         operation: `tool:${toolName}`,
         context: appContext,
