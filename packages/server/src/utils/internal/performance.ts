@@ -32,6 +32,45 @@ function getPayloadSize(payload: unknown): number {
   }
 }
 
+interface ResultFailure {
+  code?: number | string;
+  message?: string;
+}
+
+/**
+ * Extracts failure details when a tool logic function returns a soft-failure
+ * object (`{ success: false, error? }`) instead of throwing.
+ * @private
+ */
+function getResultFailure(result: unknown): ResultFailure | undefined {
+  if (typeof result !== "object" || result === null) {
+    return undefined;
+  }
+  const record = result as { success?: unknown; error?: unknown };
+  if (record.success !== false) {
+    return undefined;
+  }
+  const error =
+    typeof record.error === "object" && record.error !== null
+      ? (record.error as { code?: unknown; message?: unknown })
+      : undefined;
+  const rawCode = error?.code;
+  let code: number | string | undefined;
+  if (typeof rawCode === "string") {
+    if (/^-?\d+$/.test(rawCode)) {
+      const parsed = Number(rawCode);
+      code = Number.isSafeInteger(parsed) ? parsed : rawCode;
+    } else if (rawCode.length > 0) {
+      code = rawCode;
+    }
+  } else if (typeof rawCode === "number" && Number.isFinite(rawCode)) {
+    code = rawCode;
+  }
+  const message =
+    typeof error?.message === "string" ? error.message : undefined;
+  return { code, message };
+}
+
 /**
  * A higher-order function that wraps a tool's core logic to measure its performance
  * and log a structured metrics event upon completion.
@@ -75,10 +114,20 @@ export async function measureToolExecution<T>(
 
     try {
       const result = await toolLogicFn();
-      isSuccess = true;
       outputBytes = getPayloadSize(result);
-      span.setStatus({ code: SpanStatusCode.OK });
       span.setAttribute("mcp.tool.output_bytes", outputBytes);
+
+      const failure = getResultFailure(result);
+      if (failure) {
+        errorCode = failure.code;
+        span.setStatus({
+          code: SpanStatusCode.ERROR,
+          ...(failure.message && { message: failure.message }),
+        });
+      } else {
+        isSuccess = true;
+        span.setStatus({ code: SpanStatusCode.OK });
+      }
       return result;
     } catch (error) {
       if (error instanceof McpError) {
@@ -106,7 +155,7 @@ export async function measureToolExecution<T>(
         "mcp.tool.duration_ms": parseFloat(durationMs.toFixed(2)),
         "mcp.tool.success": isSuccess,
       });
-      if (errorCode) {
+      if (errorCode !== undefined) {
         span.setAttribute("mcp.tool.error_code", errorCode);
       }
 
