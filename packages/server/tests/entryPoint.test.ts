@@ -186,6 +186,23 @@ describe("server entry point over stdio", () => {
       .join("");
     expect(logs).toContain("Shutting down (stdin closed)");
   });
+
+  // On Windows, child.kill("SIGHUP") ends the process without a signal.
+  it.skipIf(process.platform === "win32")(
+    "shuts down cleanly on SIGHUP",
+    async () => {
+      const entry = startEntry({ IBMI_ENABLE_DEFAULT_TOOLS: "true" });
+      await initialize(entry);
+
+      entry.child.kill("SIGHUP");
+
+      expect(await entry.exited).toBe(0);
+      const logs = readdirSync(logsDir)
+        .map((file) => readFileSync(join(logsDir, file), "utf-8"))
+        .join("");
+      expect(logs).toContain("Shutting down (SIGHUP)");
+    },
+  );
 });
 
 describe("server entry point start-up failures", () => {
