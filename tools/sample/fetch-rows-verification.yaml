@@ -27,8 +27,6 @@ tools:
     statement: |
       SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, LENGTH
       FROM QSYS2.SYSCOLUMNS2
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -46,8 +44,6 @@ tools:
       SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, LENGTH
       FROM QSYS2.SYSCOLUMNS2
     rowsToFetch: 500
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -67,8 +63,6 @@ tools:
       FROM QSYS2.SYSCOLUMNS2
       WHERE TABLE_SCHEMA = 'QSYS2'
     fetchAllRows: true
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true
@@ -89,8 +83,6 @@ tools:
       WHERE TABLE_SCHEMA = 'QSYS2'
     rowsToFetch: 500
     fetchAllRows: true
-    security:
-      readOnly: true
     annotations:
       readOnlyHint: true
       idempotentHint: true

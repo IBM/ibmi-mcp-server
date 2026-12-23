@@ -24,7 +24,7 @@ sequenceDiagram
     Server->>IBMi: SQL on the user's connection
 ```
 
-- **One sign-on is one connection.** Submitting the form makes exactly one sign-on attempt on the IBM i. On success the open connection (one IBM i database server job) belongs to that sign-on. Nothing is retried.
+- **One sign-on is one connection.** Submitting the form makes exactly one sign-on attempt on the IBM i. On success the open connection (one IBM i database server job) belongs to that sign-on. Nothing is retried. A second connection of the same sign-on can be opened later, at a token refresh, when a tool needs the opposite basic-query-only setting (see Basic-Query-Only and the Alternate Connection).
 - **The password is not kept in clear.** Before the server drops the typed password it encrypts it. The key is never stored in clear either: it is kept only wrapped under a key derived from the authorization code and then from the client's current refresh token. The server keeps neither the code nor a refresh token, so it alone cannot decrypt the password.
 - **Idle connections are closed.** After `OAUTH_IDLE_CLOSE_MINUTES` (default 10) without a request to the MCP endpoint, the server closes the connection and its IBM i job ends. A token refresh is not such a request: a client that only refreshes is closed as idle too. The sign-on itself stays.
 - **The refresh after a refused request reopens the connection.** The first MCP request after an idle close gets `401` with `error_description="connection closed, refresh"`. The client then presents its refresh token at `/oauth/token`. That token unwraps the key, the server decrypts the password, makes one sign-on attempt, and erases the decrypted bytes. The user is not prompted. The new connection gets a full idle period. A refresh that no such `401` came before rotates the tokens and signs nothing on: a client that only refreshes keeps no connection open and causes no sign-on on the IBM i. It is a new database server connection, but the IBM i may run it in a prestart `QZDASOINIT` job it used before, so the job name can repeat.
@@ -32,6 +32,25 @@ sequenceDiagram
 - **Nothing is written to disk.** A restart of the server signs everyone out.
 
 Access tokens live `OAUTH_IDLE_CLOSE_MINUTES` plus five minutes (15 minutes by default). They carry no key material: an access token alone cannot reopen a closed connection.
+
+## Basic-Query-Only and the Alternate Connection
+
+Basic-query-only mode is enforced by mapepire-server (2.6.0 or later) on a connection that sends the JDBC property `access=read only`: it then allows only a `SELECT` or `WITH` over tables and views with unqualified built-in functions. A grant has up to two connections:
+
+| Connection | Job name | Setting | Opened |
+|------------|----------|---------|--------|
+| Primary | `ibmi-mcp/<grantId>` | Follows `IBMI_BASIC_QUERY_ONLY`: basic-query-only by default, otherwise `access=read call` (unless `DB2i_JDBC_OPTIONS` sets `access`) | At sign-on, and at a refresh after an idle close |
+| Alternate | `ibmi-mcp/<grantId>/alt` | The opposite. With the default it sends **no** `access` property, so it runs with the signed-on user's full IBM i authority | Only when a tool needs it, inside a refresh |
+
+The alternate connection serves YAML sources whose `basic-query-only` differs from the server-wide value and, with `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`, `describe_sql_object`, `get_related_objects` and `validate_query`. A user who never calls such a tool never gets one. When `DB2i_JDBC_OPTIONS` makes the opposite setting impossible (an `access` that would conflict, or `access=read only`, which would keep it basic-query-only), no alternate connection is opened, and a call that needs one is refused as a Mapepire refusal.
+
+**Why only inside a refresh.** Only a refresh token can unwrap the key to the stored password. The first call that needs the alternate connection fails (JSON-RPC `-32000`) and marks the grant; the next MCP request gets the existing `connection closed` `401`, before its body is read; the client refreshes. That refresh reopens the primary connection first if it was closed too, then opens the alternate one, with one unsealed password `Buffer` used for both sign-ons and zero-filled after both. The password is never kept as a string; the only string built from it is the WebSocket `Authorization` header of each sign-on, as described under What Is Stored Where.
+
+**Its own lifetime.** The alternate connection has its own idle close (`OAUTH_IDLE_CLOSE_MINUTES`), so a full-access connection does not stay open because the primary one is in use. It closes with the grant (revocation, expiry, password change) and counts toward `OAUTH_MAX_CONNECTIONS`.
+
+**When it cannot be opened.** The grant and its primary connection stay. During a cool-down, calls that need it get the reason (at `OAUTH_MAX_CONNECTIONS`; refused by Mapepire, for example because a security rule of the IBM i refuses this user or mapepire-server is older than 2.6.0; another failure), and no `connection closed` is sent meanwhile, so a client cannot be driven into a refresh loop that signs on again and again. A refusal by Mapepire does not count against the sign-on budget. A rejected password ends the grant, as for a primary reconnect. The audit log records `alternate_opened`, `alternate_closed` (reason `idle` or `grant_ended`) and `alternate_failed` (reason).
+
+**The version check.** mapepire-server older than 2.6.0 accepts `access=read only` but applies only the driver's read-only mode, without the statement checks. So after a basic-query-only sign-on succeeds, the server sends one `getversion` on that connection (once per `host:port`; only a successful check is remembered). A server that is too old, or whose version cannot be read, makes the sign-on fail closed, like a Mapepire refusal ("not permitted" on the sign-in page). The log line names only the target (`host:port`) and the version, or the version check's own error; never the profile or anything Mapepire answered to the sign-on. A connection without basic-query-only is not checked.
 
 ## What Is Stored Where
 
@@ -43,7 +62,7 @@ Access tokens live `OAUTH_IDLE_CLOSE_MINUTES` plus five minutes (15 minutes by d
 | That key | Only wrapped (AES-256-GCM) under a key derived with HKDF-SHA256 from the authorization code (60 seconds), then the current refresh token, and the previous refresh token until it is retired | In clear only while sealing, re-wrapping or reconnecting |
 | Authorization codes, access tokens, refresh tokens | SHA-256 hashes, plus the replay record below. The issued code exists as a string only while the redirect that carries it is built; a second submission of the form gets a page without it. | Until they expire or the sign-on ends |
 | Replay record of the last refresh | The new access token and the new refresh token, AES-256-GCM under a key derived with HKDF-SHA256 from the previous refresh token. The server alone cannot open it. | Until the previous refresh token is retired |
-| The open connection | A WebSocket to Mapepire. It holds no user name and no password. | While the user's client sends MCP requests, plus the idle time. Refreshes alone neither keep it open nor reopen it. |
+| The open connection, and the alternate connection if one was opened | A WebSocket to Mapepire each. It holds no user name and no password. | While the user's client sends MCP requests that use it, plus the idle time. Refreshes alone neither keep it open nor reopen it. |
 | Sign-on failure counters | Keyed by an HMAC of the profile name under a random per-process key | Until a success, an unblock or a restart |
 
 The typed password exists in clear as bytes during the sign-on request and during each reconnect. The copies the server's own code makes are kept outside the JavaScript heap and outside Node.js's shared buffer pool, and are overwritten with zeros when the request finishes. Authorization codes and refresh tokens a client presents are handled the same way, and so is the body of each token response, which is overwritten once Node.js has written it, or at once when the client went away before it was ready. Memory the server's own code does not hold is not overwritten:
@@ -111,7 +130,7 @@ Not enough on their own: an access token; a refresh token, which opens the store
 - **A program on the user's machine that presents another client's id** with a loopback redirect URI. The sign-in page shows the client as not verified and shows the destination; it cannot tell which local program is listening there.
 - **Someone inside the allowed network making the server fetch public URLs** by requesting the sign-in page with made-up client URLs. The limits are under Clients and Where a Code Is Sent.
 - **A stolen access token** while the connection is open and the token is unexpired: SQL as that user. **A stolen refresh token**: SQL as that user until `OAUTH_GRANT_MAX_HOURS` or revocation.
-- **Hostile SQL in a YAML tool file.** It runs with the signed-on user's authority.
+- **Hostile SQL in a YAML tool file.** It runs with the signed-on user's authority. On a source with `basic-query-only: false` (with the default server-wide setting) it runs on the alternate connection, which has no `access` property: anything that user may do on the IBM i.
 - **Statements that keep running.** A statement abandoned after 120 seconds may continue on the IBM i.
 - **Someone inside the allowed network blocking sign-on for a named profile** by submitting wrong passwords (see Sign-On Budget and Unblocking). Only an unblock or a restart refills the budget. A restart forgets every count, so two rejected attempts, a restart and one more can add up to three failed sign-ons on the IBM i.
 - **Someone inside the allowed network filling the table of sign-on counts** with 10,000 made-up profile names, each rejected once. Until a restart, a profile that has not signed on since the server started is then refused with "Another sign-on is in progress", and nothing is sent for it. Profiles that have signed on since the start, and so every sign-on that holds a grant, still sign on and reconnect, and no count is forgotten.
@@ -161,7 +180,7 @@ Because mapepire-server holds the password of every connected user in its job, t
 
 On the MCP server host: run the server under its own user, mount the certificate and tool files read-only, and disable core dumps.
 
-**What the security officer sees.** Each connection is a database server job under the user's own profile, so authority checks, job logs and object auditing name the user. A user who works in bursts produces a new connection after each idle close (prestart jobs are reused, so it may carry a job name seen before). The connect request names the application `ibmi-mcp/<grantId>`, and the same `grantId` is in the server's log lines, which joins an IBM i job to the MCP client, the redirect destination and the user's network address. According to the mapepire-server source, Mapepire connects to the database on `localhost`, so exit programs and rules that look at the client's IP address see a local connection, not the user's address.
+**What the security officer sees.** Each connection is a database server job under the user's own profile, so authority checks, job logs and object auditing name the user. A user who works in bursts produces a new connection after each idle close (prestart jobs are reused, so it may carry a job name seen before). The connect request names the application `ibmi-mcp/<grantId>` (`ibmi-mcp/<grantId>/alt` for the alternate connection), and the same `grantId` is in the server's log lines, which joins an IBM i job to the MCP client, the redirect destination and the user's network address. According to the mapepire-server source, Mapepire connects to the database on `localhost`, so exit programs and rules that look at the client's IP address see a local connection, not the user's address.
 
 ## Operations
 
@@ -179,7 +198,9 @@ Tested in this repository, against an in-process stand-in for Mapepire and with 
 - a Mapepire that answers `404` to every HTTP request other than the WebSocket upgrade, as 2.3.2 does; a sign-on with `DB2i_IGNORE_UNAUTHORIZED=true` to a Mapepire whose certificate is self-signed and expired, and that nothing is sent to it without that setting;
 - both texts a rejected sign-on can have (`...:PROFILE)` and `...:USER:PROFILE CPFxxxx)`), each counted against the sign-on budget;
 - that a registration with the redirect URIs VS Code sends is answered with its two loopback URIs. This tests the server's answer, not VS Code;
-- client metadata documents, with the fetch replaced by a stand-in: the redirect check against the document, every way a document is refused, that a failure is not kept, and the setting that turns them off. Which addresses a fetch may go to is tested without a network.
+- client metadata documents, with the fetch replaced by a stand-in: the redirect check against the document, every way a document is refused, that a failure is not kept, and the setting that turns them off. Which addresses a fetch may go to is tested without a network;
+- the alternate connection (`grantManager.test.ts`, with the fake Mapepire): not opened at sign-on; asked for by a failed call and opened by the refresh that follows; the password it was opened with zero-filled; reopened with the primary one in the same refresh from one unsealed password; the primary connection left to the calls that do not need it; its own idle close; closing with the grant; counting toward `OAUTH_MAX_CONNECTIONS` without a refresh loop at the limit; a Mapepire refusal that keeps the grant and does not count as a failed sign-on; failing closed when it is the basic-query-only one and mapepire-server is too old; no alternate options; a rejected password ending the grant;
+- the memory test (`memory.test.ts`) also opens an alternate connection through a failed call, the `401` and a refresh, then checks that no string in the heap snapshot holds the password or a refresh token and that the Buffer pool holds neither.
 
 Run by hand end to end against one IBM i system (IBM i 7.4, mapepire-server 2.3.2 with an expired certificate and `DB2i_IGNORE_UNAUTHORIZED=true`, the SDK client, outside this repository's tests):
 

@@ -37,7 +37,7 @@ systems:
     port: 8076
     user: DEVUSER
     password: ${DB2i_PASS}
-    readOnly: false
+    basicQueryOnly: false          # this system may run statements that change data
     confirm: false
     timeout: 60
     maxRows: 5000
@@ -48,7 +48,8 @@ systems:
     port: 8076
     user: ${PROD_USER}
     password: ${PROD_PASS}
-    readOnly: true
+    basicQueryOnly: true           # the default
+    builtinFullAccessTools: false  # refuse validate, describe and related here
     confirm: true
 ```
 
@@ -62,7 +63,8 @@ systems:
 | `password` | string | — | Password or `${ENV_VAR}` reference |
 | `description` | string | — | Human-readable label |
 | `defaultSchema` | string | — | Default schema. Stored, but not applied to SQL yet |
-| `readOnly` | boolean | `false` | Restrict to SELECT statements |
+| `basicQueryOnly` | boolean | `true` | Connect in [basic-query-only mode](#basic-query-only): the IBM i Mapepire server allows only basic queries |
+| `builtinFullAccessTools` | boolean | `true` | While `basicQueryOnly` is on, run `ibmi validate`, `ibmi describe` and `ibmi related` on a second connection without basic-query-only. With `false` they are refused |
 | `confirm` | boolean | `false` | Ask before `ibmi sql` and `ibmi tool` run. `ibmi sql --yes` skips the question. In a script, a single-system command runs without asking |
 | `timeout` | number | `60` | Seconds before the CLI stops a running statement. See [Query Timeout](#query-timeout) |
 | `maxRows` | number | `5000` | Default row limit for queries |
@@ -73,6 +75,19 @@ systems:
 | `sshHostKeySha256` | string | — | Expected SSH host key fingerprint |
 | `sshTechnique` | `tcp` \| `cli` | `tcp` | JDBC technique over SSH |
 | `keepSession` | boolean | `true` | Keep a [session](/cli/sessions) open between commands |
+
+### Basic-Query-Only
+
+With `basicQueryOnly: true` (the default) the CLI connects in [basic-query-only mode](/server-config/basic-query-only): the IBM i Mapepire server (2.6.0 or later) allows only SELECT or WITH over tables and views, with unqualified built-in functions, and refuses writes, CALL and schema-qualified functions such as `TABLE(QSYS2.ACTIVE_JOB_INFO())`. This applies to every command, not only `ibmi sql`. A refused statement exits with code `4`.
+
+- `--basic-query-only` / `--no-basic-query-only` on `ibmi sql`, `ibmi tool`, `ibmi validate`, `ibmi describe` and `ibmi related` override `basicQueryOnly` for one command, in both directions.
+- Without basic-query-only (`basicQueryOnly: false` or `--no-basic-query-only`) the connection gets `access=all`, so statements can change data, unless `DB2i_JDBC_OPTIONS` in your shell sets `access`.
+- `ibmi validate`, `ibmi describe` and `ibmi related` need a connection without basic-query-only. With `builtinFullAccessTools: true` (the default) they open a second, full-access connection while basic-query-only is on; with `false` they are refused before connecting.
+- A [session](/cli/sessions) is kept per combination of both settings, so a basic-query-only session is never reused for a command without it.
+
+<Warning>
+`readOnly` was removed in 0.8.0. A config file that still sets it fails to load with `systems.<name>.readOnly: readOnly was removed in 0.8.0: use basicQueryOnly (default true); the IBM i Mapepire server now refuses anything other than a basic query.` Replace it with `basicQueryOnly`; note that the default changed from read-write to basic-query-only. The `IBMI_EXECUTE_SQL_READONLY` environment variable was removed too: the CLI refuses to run while it is set (exit code `2`). See the [migration guide](/migration/basic-query-only).
+</Warning>
 
 ### TLS Certificates
 
@@ -145,7 +160,7 @@ When a command needs a system connection, the CLI resolves it in this priority o
   </Step>
 
   <Step title="Legacy DB2i_* environment variables">
-    Falls back to `DB2i_HOST`, `DB2i_USER`, `DB2i_PASS`, and `DB2i_PORT` from the environment. This provides zero-config compatibility with existing MCP server setups.
+    Falls back to `DB2i_HOST`, `DB2i_USER`, `DB2i_PASS`, and `DB2i_PORT` from the environment. This provides zero-config compatibility with existing MCP server setups. This system takes `basicQueryOnly` from `IBMI_BASIC_QUERY_ONLY` and `builtinFullAccessTools` from `IBMI_BUILTIN_FULL_ACCESS_TOOLS`.
   </Step>
 </Steps>
 
@@ -224,6 +239,9 @@ ibmi system show dev
 
 # Set the default system
 ibmi system default prod
+
+# Add a system that may run statements that change data
+ibmi system add sandbox --host sandbox400.example.com --user SBXUSER --no-basic-query-only
 
 # Add a system that connects over SSH
 ibmi system add dev --host dev400.example.com --user DEVUSER --ssh-key ~/.ssh/id_ed25519

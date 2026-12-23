@@ -13,6 +13,7 @@ import { Command } from "commander";
 import {
   loadYamlTools,
   buildToolsetMap,
+  type YamlToolConfig,
   type YamlToolsConfig,
   type YamlToolParameter,
 } from "../utils/yaml-loader.js";
@@ -40,6 +41,18 @@ function resolveToolsPaths(cmd: Command): string[] {
 /**
  * Load YAML tools config from CLI options, with error handling.
  */
+/**
+ * Whether the tool's YAML source is basic-query-only (`basic-query-only`,
+ * default true). `ibmi tool` itself runs on the system's connection, whose
+ * own `basicQueryOnly` (or the command's flag) decides.
+ */
+function sourceIsBasicQueryOnly(
+  config: YamlToolsConfig,
+  tool: YamlToolConfig,
+): boolean {
+  return config.sources[tool.source]?.["basic-query-only"] !== false;
+}
+
 function loadToolsConfig(cmd: Command): YamlToolsConfig | null {
   const paths = resolveToolsPaths(cmd);
   if (paths.length === 0) {
@@ -87,10 +100,7 @@ export function registerToolsCommand(program: Command): void {
           TOOLSET: toolsets.join(", ") || "-",
           DESCRIPTION: tool.description,
           PARAMS: tool.parameters.length,
-          READ_ONLY:
-            tool.security?.readOnly ??
-            tool.annotations?.["readOnlyHint"] ??
-            true,
+          BASIC_QUERY_ONLY: sourceIsBasicQueryOnly(config, tool),
         });
       }
 
@@ -148,7 +158,7 @@ export function registerToolsCommand(program: Command): void {
                 description: tool.description,
                 source: tool.source,
                 toolsets,
-                readOnly: tool.security?.readOnly ?? true,
+                basicQueryOnly: sourceIsBasicQueryOnly(config, tool),
                 parameters: tool.parameters,
                 sql: tool.statement ?? null,
               },
@@ -166,7 +176,7 @@ export function registerToolsCommand(program: Command): void {
             lines.push(`Toolsets: ${toolsets.join(", ")}`);
           }
           lines.push(
-            `Read-only: ${tool.security?.readOnly ?? tool.annotations?.["readOnlyHint"] ?? true}`,
+            `Basic-query-only source: ${sourceIsBasicQueryOnly(config, tool)}`,
           );
           lines.push("");
 

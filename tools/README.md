@@ -24,6 +24,7 @@
       - [Example 1: Recently Used Objects](#example-1-recently-used-objects)
       - [Example 2: Filtered Library Search](#example-2-filtered-library-search)
     - [Parameter Validation](#parameter-validation)
+  - [Basic-query-only audit](#basic-query-only-audit)
   - [Output Format Options](#output-format-options)
     - [Overview](#overview)
     - [Output Format Configuration](#output-format-configuration)
@@ -82,7 +83,7 @@ This directory contains pre-built tool configurations organized by category:
 | [**performance/**](performance/) | Performance Monitoring | System performance metrics and resource utilization | System status, active jobs, memory pools, HTTP server stats |
 | [**developer/**](developer/) | Development Tools | Object statistics and dependency analysis for developers | Recently used objects, stale object detection, dependency tracking, row sampling, table statistics |
 
-> **💡 Quick Start:** Use `--list-toolsets` to see all available toolsets. Most files in this directory define the same `ibmi-system` source, which the server merges. Listing needs no connection settings; to start the server with these files, `DB2i_HOST`, `DB2i_USER` and `DB2i_PASS` must be set, because the files reference them:
+> **💡 Quick Start:** Use `--list-toolsets` to see all available toolsets. Most files in this directory define the same `ibmi-system` source, which the server merges; some also define `ibmi-services` or `ibmi-admin` with `basic-query-only: false` (see [Basic-query-only audit](#basic-query-only-audit)). Listing needs no connection settings; to start the server with these files, `DB2i_HOST`, `DB2i_USER` and `DB2i_PASS` must be set, because the files reference them:
 > ```bash
 > npx -y @ibm/ibmi-mcp-server@latest --list-toolsets --tools tools
 > ```
@@ -101,8 +102,9 @@ The `sources` section defines database connection details. Each source includes:
 - `ignore-unauthorized`: Set to `true` to skip certificate verification (default: `false`, so a self-signed certificate needs `server-cert-file` or `ca-file`)
 - `ssh-key`: Path to an SSH private key. The source then connects over SSH instead of the Mapepire daemon, to its own `host` as its own `user`, and needs no `password`
 - `ssh-host-key-sha256`: Expected SSH host key fingerprint of the host (recommended with `ssh-key`)
+- `basic-query-only`: `true` or `false` (default: `IBMI_BASIC_QUERY_ONLY`, which is on). A basic-query-only source asks the IBM i Mapepire server (mapepire-server 2.6.0 or later) for connections that allow only a `SELECT` or `WITH` over tables and views with unqualified built-in functions. Tools that write or call schema-qualified IBM i services go on a source with `basic-query-only: false`, which gets its own pool. See [Basic-query-only audit](#basic-query-only-audit)
 
-> `host` and `user` are REQUIRED for each source, with one credential: `password`, or an SSH key (`ssh-key` on the source, or `DB2i_SSH_KEY` in the environment, which applies to every source). See the [SSH transport docs](../docs/configuration.mdx#ssh-transport). Besides the keys above a source accepts only `jdbc-options`; any other key is an error.
+> `host` and `user` are REQUIRED for each source, with one credential: `password`, or an SSH key (`ssh-key` on the source, or `DB2i_SSH_KEY` in the environment, which applies to every source). See the [SSH transport docs](../docs/configuration.mdx#ssh-transport). Besides the keys above a source accepts only `jdbc-options`; any other key is an error. On a basic-query-only source, `access` in `jdbc-options` (or `DB2i_JDBC_OPTIONS`) may only be `read only`; any other value fails the file (`Conflicting JDBC option access=...`).
 
 Rules the server applies when it loads tool files:
 
@@ -129,7 +131,7 @@ sources:
 The `tools` section defines the actions that your agent can take. you can configure what system that the tool runs against, the SQL query to execute, parameters, security settings, etc.
 
 Each tools requires:
-- `name`: Unique tool name. It must not be the name of an enabled built-in tool (`describe_sql_object`; `execute_sql` with `--execute-sql`; `list_schemas`, `list_tables_in_schema`, `get_table_columns`, `get_related_objects`, `validate_query` with `--builtin-tools`), or the server refuses to start
+- `name`: Unique tool name. It must not be the name of a registered built-in tool (`execute_sql` with `--execute-sql`; `list_schemas`, `list_tables_in_schema`, `get_table_columns` with `--builtin-tools`; `describe_sql_object`, and `get_related_objects`, `validate_query` with `--builtin-tools`, unless the built-in pool is basic-query-only without `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`), or the server refuses to start
 - `source`: Source to use for database connection
 - `description`: Description of the tool's purpose
 - `statement`: SQL statement to execute. Required and must not be blank
@@ -137,8 +139,8 @@ Each tools requires:
 Optional fields:
 - `enabled`: Whether the tool should be registered (default: `true`)
 - `parameters`: Parameter definitions for dynamic SQL
-- `security`: Security configuration. A statement other than `SELECT` or `WITH` needs `security.readOnly: false`, or the file fails to load
-- `annotations`: Metadata for MCP clients
+- `security`: Extra checks: `maxQueryLength` and `forbiddenKeywords`. Whether a statement may write is decided by the source's `basic-query-only`, not here; `security.readOnly` was removed in 0.8.0 and a file that sets it fails to load
+- `annotations`: Metadata for MCP clients. `readOnlyHint` defaults to whether the tool's source is basic-query-only, `destructiveHint` and `openWorldHint` to the opposite; a hint you set wins
 - `metadata`: Extra metadata of your own
 - `domain`: Domain categorization
 - `category`: Category within domain
@@ -150,7 +152,7 @@ Example:
 tools:
   system_status:
     enabled: true  # Optional: defaults to true
-    source: ibmi-system
+    source: ibmi-services  # basic-query-only: false (calls the table function QSYS2.SYSTEM_STATUS)
     description: "Overall system performance statistics with CPU, memory, and I/O metrics"
     parameters: []
     statement: |
@@ -672,6 +674,46 @@ Each message starts with `Input validation error: Invalid arguments for tool <to
 - Pattern mismatch: `Value does not match pattern: ^[A-Z][A-Z0-9]*$`
 - Enum violation: `Invalid option: expected one of "INDEX"|"TABLE"|"VIEW"`
 - Missing required: `Invalid input: expected string, received undefined`
+
+---
+
+## Basic-query-only audit
+
+Sources are basic-query-only by default (`IBMI_BASIC_QUERY_ONLY`, on unless `false` or `0`). On a basic-query-only connection the IBM i Mapepire server (mapepire-server 2.6.0 or later) checks every statement and allows it only when:
+
+- it is a query: a `SELECT`, or `WITH ... SELECT`, and
+- everything it references is a schema, table, view, column or variable, or an **unqualified** built-in function on mapepire-server's allow-list (for example `UPPER`, `COALESCE`, `JSON_TABLE`).
+
+Refused: `INSERT`/`UPDATE`/`DELETE`/`MERGE`/`REFRESH TABLE` and DDL; `CALL`; schema-qualified functions, **table functions included** (`TABLE(QSYS2.OBJECT_STATISTICS(...))`, `TABLE(QSYS2.ACTIVE_JOB_INFO())`, `SYSTOOLS.RELATED_OBJECTS`, `QSYS2.QCMDEXC`); functions that send data off the system (`HTTP_*`, `MQSEND`, `MQRECEIVE*`). Catalog **views** (`QSYS2.SYSTABLES`, `QSYS2.USER_INFO`, `QSYS2.HTTP_SERVER_INFO`, ...) are fine; the table-function form of the same service is not. A refused call returns JSON-RPC error `-32005` with `details.basicQueryOnly: true`. See [Basic-query-only mode](https://ibm-d95bab6e.mintlify.app/server-config/basic-query-only).
+
+A tool whose statement is not a basic query still loads; on a basic-query-only source it is refused when called, and loading logs a warning when the statement is clearly not a query (`Tool 'purge_rows' runs a DELETE statement on source 'ibmi-system', which is basic-query-only, so mapepire-server will refuse it. ...`).
+
+23 of the 80 shipped tools are not basic queries. They run on sources declared in the same file with `basic-query-only: false`, each with a comment saying why:
+
+- `ibmi-services`: read tools that call schema-qualified IBM i services.
+- `ibmi-admin`: the two tools that write.
+
+| Pack | Tool(s) | Source | Why it is not a basic query |
+|------|---------|--------|-----------------------------|
+| `developer/object-statistics-dev.yaml` | `find_least_recently_used_objects`, `find_stale_objects` | `ibmi-services` | Table function `QSYS2.OBJECT_STATISTICS` |
+| `developer/object-statistics-dev.yaml` | `find_dependent_objects`, `find_dependent_objects_by_type` | `ibmi-services` | `SYSTOOLS.RELATED_OBJECTS` |
+| `developer/text2sql.yaml` | `get_table_statistics` | `ibmi-services` | Table function `QSYS2.OBJECT_STATISTICS` |
+| `performance/performance.yaml` | `system_status` | `ibmi-services` | Table function `QSYS2.SYSTEM_STATUS` |
+| `performance/performance.yaml` | `system_activity` | `ibmi-services` | Table function `QSYS2.SYSTEM_ACTIVITY_INFO` |
+| `performance/performance.yaml` | `memory_pools` | `ibmi-services` | Table function `QSYS2.MEMORY_POOL` |
+| `performance/performance.yaml` | `active_job_info` | `ibmi-services` | Table function `QSYS2.ACTIVE_JOB_INFO` |
+| `security/library-list-security.yaml` | `analyze_library_list_security`, `find_vulnerable_libraries`, `check_library_security` | `ibmi-services` | `QSYS2.OBJECT_PRIVILEGES` |
+| `security/security-ops.yaml` | `list_db_files_readable_by_any_user`, `list_db_files_writable_by_any_user`, `list_db_files_deletable_by_any_user`, `list_db_files_updatable_by_any_user`, `list_db_files_exposed_to_trigger_attack`, `check_command_audit_settings`, `list_files_exposed_to_rename_attack` | `ibmi-services` | Table function `QSYS2.OBJECT_STATISTICS` |
+| `security/security-ops.yaml` | `list_adopted_authority_programs_with_public_access` | `ibmi-services` | `QSYS2.OBJECT_PRIVILEGES` |
+| `security/security-ops.yaml` | `repopulate_special_authority_detail` | `ibmi-admin` | `REFRESH TABLE` (writes) |
+| `security/security-ops.yaml` | `execute_impersonation_lockdown` | `ibmi-admin` | CL commands through `QSYS2.QCMDEXC` (writes) |
+| `sys-admin/sys-admin.yaml` | `describe_object` (disabled by default) | `ibmi-services` | `CALL QSYS2.GENERATE_SQL` |
+
+All other shipped tools are basic queries, including everything in `sample/`, `sys-admin/ptf_tools.yaml` and the services tools. `http_server` reads the view `QSYS2.HTTP_SERVER_INFO`, and `collection_categories` uses the unqualified `JSON_TABLE`, so both stay on `ibmi-system`. This classification comes from reading the statements; when a pack changes, confirm it against a live basic-query-only connection.
+
+Loading the whole `tools/` directory works: `ibmi-services` and `ibmi-admin` are defined identically in every file that declares them, and identical duplicate source definitions are accepted. Each source with `basic-query-only: false` gets its own pool, so these tools run without basic-query-only and with the full authority of the source's user. Review them before giving an agent the toolsets that contain them. With the built-in IBM i sign-on, they run on the signed-on user's second connection.
+
+**To keep everything basic-query-only instead:** point those tools back at a basic-query-only source (for example `ibmi-system`), or leave out the toolsets that contain them. Tools pointed back fail when called, with `-32005`.
 
 ---
 

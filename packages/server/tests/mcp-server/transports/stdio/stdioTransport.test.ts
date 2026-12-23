@@ -9,7 +9,15 @@
  * @module tests/mcp-server/transports/stdio/stdioTransport.test
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import {
   Client,
   InMemoryTransport,
@@ -27,6 +35,9 @@ const ERAS: Array<[string, ClientOptions["versionNegotiation"]]> = [
   ["pinned 2026-07-28", { mode: { pin: "2026-07-28" } }],
 ];
 
+/** Whether the next connection is made with IBMI_BUILTIN_FULL_ACCESS_TOOLS=true. */
+let fullAccessTools = false;
+
 const saved = {
   toolsYamlPath: config.toolsYamlPath,
   ibmi_enableDefaultTools: config.ibmi_enableDefaultTools,
@@ -41,6 +52,11 @@ describe.each(ERAS)("stdio serving (%s)", (_era, versionNegotiation) => {
     config.toolsYamlPath = undefined;
     config.ibmi_enableDefaultTools = true;
     config.ibmi_enableExecuteSql = false;
+    if (fullAccessTools) {
+      process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS = "true";
+    } else {
+      delete process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS;
+    }
 
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -58,19 +74,41 @@ describe.each(ERAS)("stdio serving (%s)", (_era, versionNegotiation) => {
     await client.close();
     await handle.close();
     Object.assign(config, saved);
+    delete process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS;
   });
 
-  it("lists the built-in tools", async () => {
+  it("lists the built-in tools that basic-query-only lets run", async () => {
+    // describe_sql_object, get_related_objects and validate_query need a
+    // connection without basic-query-only: not registered by default.
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "describe_sql_object",
       "execute_sql",
-      "get_related_objects",
       "get_table_columns",
       "list_schemas",
       "list_tables_in_schema",
-      "validate_query",
     ]);
+  });
+
+  describe("with IBMI_BUILTIN_FULL_ACCESS_TOOLS=true", () => {
+    beforeAll(() => {
+      fullAccessTools = true;
+    });
+    afterAll(() => {
+      fullAccessTools = false;
+    });
+
+    it("lists every built-in tool", async () => {
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        "describe_sql_object",
+        "execute_sql",
+        "get_related_objects",
+        "get_table_columns",
+        "list_schemas",
+        "list_tables_in_schema",
+        "validate_query",
+      ]);
+    });
   });
 
   it("advertises JSON Schema 2020-12 object schemas", async () => {

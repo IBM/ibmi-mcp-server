@@ -105,7 +105,8 @@ const makeSampleConfig = (withDefault = true) => ({
       port: 8076,
       user: "produser",
       password: "secret",
-      readOnly: true,
+      basicQueryOnly: false,
+      builtinFullAccessTools: true,
       confirm: false,
       timeout: 60,
       maxRows: 5000,
@@ -118,7 +119,8 @@ const makeSampleConfig = (withDefault = true) => ({
       port: 8076,
       user: "devuser",
       password: undefined,
-      readOnly: false,
+      basicQueryOnly: true,
+      builtinFullAccessTools: true,
       confirm: false,
       timeout: 60,
       maxRows: 5000,
@@ -190,7 +192,12 @@ describe("ibmi system command — registration", () => {
     expect(add?.options.find((o) => o.long === "--user")).toBeDefined();
     expect(add?.options.find((o) => o.long === "--password")).toBeDefined();
     expect(add?.options.find((o) => o.long === "--description")).toBeDefined();
-    expect(add?.options.find((o) => o.long === "--read-only")).toBeDefined();
+    expect(
+      add?.options.find((o) => o.long === "--no-basic-query-only"),
+    ).toBeDefined();
+    expect(
+      add?.options.find((o) => o.long === "--no-builtin-full-access-tools"),
+    ).toBeDefined();
     expect(
       add?.options.find((o) => o.long === "--default-schema"),
     ).toBeDefined();
@@ -280,7 +287,7 @@ describe("ibmi system list", () => {
     expect(output).toContain("HOST");
     expect(output).toContain("USER");
     expect(output).toContain("PORT");
-    expect(output).toContain("READ_ONLY");
+    expect(output).toContain("BASIC_QUERY_ONLY");
     expect(output).toContain("DEFAULT");
     expect(output).toContain("prod");
     expect(output).toContain("prod.example.com");
@@ -343,7 +350,7 @@ describe("ibmi system list", () => {
     expect(devRow.DEFAULT).toBe("");
   });
 
-  it("should render read-only status correctly", async () => {
+  it("should render basic-query-only status correctly", async () => {
     mockLoadConfig.mockReturnValue(makeSampleConfig());
 
     const output = await captureStdout(async () => {
@@ -366,8 +373,8 @@ describe("ibmi system list", () => {
     const devRow = parsed.data.find(
       (r: Record<string, unknown>) => r.NAME === "dev",
     );
-    expect(prodRow.READ_ONLY).toBe("yes");
-    expect(devRow.READ_ONLY).toBe("no");
+    expect(prodRow.BASIC_QUERY_ONLY).toBe("no");
+    expect(devRow.BASIC_QUERY_ONLY).toBe("yes");
   });
 
   it("should show whether TLS certificate verification is on", async () => {
@@ -630,7 +637,7 @@ describe("ibmi system add", () => {
         "mypass",
         "--description",
         "My dev system",
-        "--read-only",
+        "--no-basic-query-only",
         "--default-schema",
         "DEVLIB",
         "--format",
@@ -642,7 +649,8 @@ describe("ibmi system add", () => {
     expect(sysConfig.port).toBe(9000);
     expect(sysConfig.password).toBe("mypass");
     expect(sysConfig.description).toBe("My dev system");
-    expect(sysConfig.readOnly).toBe(true);
+    expect(sysConfig.basicQueryOnly).toBe(false);
+    expect(sysConfig.builtinFullAccessTools).toBe(true);
     expect(sysConfig.defaultSchema).toBe("DEVLIB");
   });
 
@@ -1207,7 +1215,7 @@ describe("ibmi system test", () => {
 
     expect(mockExecuteQuery).toHaveBeenCalledTimes(1);
     expect(mockExecuteQuery).toHaveBeenCalledWith(
-      "VALUES 1",
+      "SELECT 1 FROM SYSIBM.SYSDUMMY1",
       [],
       expect.objectContaining({ toolName: "system_test" }),
     );
@@ -1369,7 +1377,8 @@ describe("ibmi system status and disconnect", () => {
           port: 8076,
           user: "MYUSER",
           sshKey: "~/.ssh/id_ed25519",
-          readOnly: false,
+          basicQueryOnly: true,
+          builtinFullAccessTools: true,
           confirm: false,
           timeout: 60,
           maxRows: 5000,
@@ -1379,7 +1388,8 @@ describe("ibmi system status and disconnect", () => {
           host: "prod.example.com",
           port: 8076,
           user: "PRODUSER",
-          readOnly: false,
+          basicQueryOnly: true,
+          builtinFullAccessTools: true,
           confirm: false,
           timeout: 60,
           maxRows: 5000,

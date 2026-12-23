@@ -36,6 +36,11 @@ import { isLoopback } from "../http/hostValidation.js";
 import { readSettingFile } from "../http/settingFile.js";
 import type { HttpAuth } from "./lib/authTypes.js";
 import { configurationError, protectedResourceMetadata } from "./oauth.js";
+import type { JDBCOptions } from "@ibm/mapepire-js";
+import {
+  alternateBuiltinJdbcOptions,
+  applyBuiltinBasicQueryOnly,
+} from "@/ibmi-mcp-server/services/basicQueryOnly.js";
 
 /**
  * Whether the server listens on a loopback address at `host`, however the
@@ -61,6 +66,24 @@ function isLoopbackBind(host: string): boolean {
  *
  * @throws {McpError} `ConfigurationError` saying what to change.
  */
+/**
+ * The JDBC options of a grant's alternate connection: `DB2i_JDBC_OPTIONS`
+ * with the opposite basic-query-only setting. Without basic-query-only it
+ * gets no `access` (the signed-on user's own authority: it serves YAML
+ * sources with `basic-query-only: false` and the built-ins that need it).
+ * `null` when the options make that impossible: an `access` that would
+ * conflict, or `access=read only` that would keep it basic-query-only. That
+ * is an error only if a source or tool needs the alternate connection, which
+ * the YAML tool processor reports at startup.
+ */
+function alternateSignOnJdbcOptions(): JDBCOptions | null {
+  try {
+    return alternateBuiltinJdbcOptions(config.db2iJdbcOptions);
+  } catch {
+    return null;
+  }
+}
+
 export function createBuiltinMapepireClient(): MapepireClient {
   const { host, port, serverCertFile, caFile } = config.oauth.mapepire;
 
@@ -151,7 +174,14 @@ export function createBuiltinMapepireClient(): MapepireClient {
         : caFile
           ? { kind: "ca", pem: readSettingFile("DB2i_CA_FILE", caFile) }
           : { kind: "default" },
-    jdbcOptions: config.db2iJdbcOptions,
+    // access=read only when basic-query-only (the default), else
+    // access=read call unless DB2i_JDBC_OPTIONS sets access.
+    jdbcOptions: applyBuiltinBasicQueryOnly(
+      config.db2iJdbcOptions,
+      config.basicQueryOnly,
+      "the built-in sign-on connections (DB2i_JDBC_OPTIONS)",
+    ),
+    alternateJdbcOptions: alternateSignOnJdbcOptions(),
   });
   if (ignoreUnauthorized) {
     logger.warning(

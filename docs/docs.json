@@ -22,7 +22,13 @@
               "setup-mapepire"
             ]
           },
-                    {
+          {
+            "group": "Upgrading",
+            "pages": [
+              "migration/basic-query-only"
+            ]
+          },
+          {
             "group": "Core Concepts",
             "pages": [
               "concepts/architecture",
@@ -33,6 +39,7 @@
             "group": "Server Configuration",
             "pages": [
               "configuration",
+              "server-config/basic-query-only",
               {
                 "group": "OAuth",
                 "pages": [

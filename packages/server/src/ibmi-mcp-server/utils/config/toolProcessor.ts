@@ -24,6 +24,52 @@ import { ProcessedSQLTool, CachedToolConfig } from "./types.js";
 import { SqlToolsConfig } from "../../schemas/index.js";
 import { SourceConfig } from "../../schemas/index.js";
 import { ToolConfigBuilder } from "./toolConfigBuilder.js";
+import { setAlternateSources } from "../../services/queryRouter.js";
+import {
+  alternateBuiltinJdbcOptions,
+  BASIC_QUERY_ONLY_SOURCE_KEY,
+  builtinConnectionIsBasicQueryOnly,
+} from "../../services/basicQueryOnly.js";
+
+/**
+ * Built-in sign-on: the sources whose `basic-query-only` differs from the
+ * primary connection of a signed-on user (`IBMI_BASIC_QUERY_ONLY`, or
+ * `DB2i_JDBC_OPTIONS` sending `access=read only`).
+ *
+ * @throws {McpError} `ConfigurationError` when there are such sources but
+ *   `DB2i_JDBC_OPTIONS` makes their alternate connection impossible.
+ */
+export function alternateSourceNames(
+  sources: Record<string, SourceConfig> | undefined,
+): string[] {
+  const names = alternateSourceNamesUnchecked(sources);
+  if (names.length > 0) {
+    try {
+      alternateBuiltinJdbcOptions(config.db2iJdbcOptions);
+    } catch (error) {
+      throw new McpError(
+        JsonRpcErrorCode.ConfigurationError,
+        `The sources ${names.join(", ")} need the signed-on user's second IBM i connection (their basic-query-only differs from the first), which DB2i_JDBC_OPTIONS makes impossible. ${error instanceof Error ? error.message : String(error)}`,
+        { sources: names },
+      );
+    }
+  }
+  return names;
+}
+
+function alternateSourceNamesUnchecked(
+  sources: Record<string, SourceConfig> | undefined,
+): string[] {
+  const primary = builtinConnectionIsBasicQueryOnly(config.db2iJdbcOptions);
+  return Object.entries(sources ?? {})
+    .filter(
+      ([, source]) =>
+        (source[BASIC_QUERY_ONLY_SOURCE_KEY] ?? config.basicQueryOnly) !==
+        primary,
+    )
+    .map(([name]) => name)
+    .sort();
+}
 
 /**
  * Result of tool processing operation
@@ -131,6 +177,13 @@ export class ToolProcessor {
         this.processedTools = this.processYamlTools(operationContext);
         this.selectedTools = this.selectTools(operationContext);
         this.assertNoBuiltinToolNames();
+        // Built-in sign-on: sources whose basic-query-only differs from the
+        // signed-on users' primary connections run on their alternate ones.
+        // Checked here, a startup (or reload) error if DB2i_JDBC_OPTIONS
+        // makes that connection impossible.
+        const alternate = config.oauth.builtin
+          ? alternateSourceNames(this.yamlConfig.sources)
+          : undefined;
         this.toolConfigs = await this.createToolConfigurations(
           this.selectedTools,
           operationContext,
@@ -149,6 +202,16 @@ export class ToolProcessor {
 
           // Initialize SQL executor
           SQLToolFactory.initialize(this.sourceManager);
+        }
+
+        if (alternate) {
+          setAlternateSources(alternate);
+          if (alternate.length > 0) {
+            logger.info(
+              { ...operationContext, sources: alternate },
+              `Sources that run on the signed-on user's second IBM i connection (basic-query-only differs): ${alternate.join(", ")}`,
+            );
+          }
         }
 
         this.isInitialized = true;
@@ -401,16 +464,37 @@ export class ToolProcessor {
     const configBuilder = ToolConfigBuilder.getInstance();
 
     const toolConfigs: CachedToolConfig[] = [];
+    const unenforcedReadOnlyHints: string[] = [];
 
     for (const processedTool of processedTools) {
+      const source = this.yamlConfig?.sources?.[processedTool.config.source];
+      // A tool's MCP hints follow whether its connection is basic-query-only.
+      const basicQueryOnly = source
+        ? SourceManager.sendsBasicQueryOnly(source)
+        : config.basicQueryOnly;
       const toolConfig = await configBuilder.buildToolConfig(
         processedTool.name,
         processedTool.config,
         processedTool.toolsets,
         context,
+        { basicQueryOnly },
       );
 
+      const claimsReadOnly =
+        processedTool.config.annotations?.readOnlyHint === true ||
+        processedTool.config.readOnlyHint === true;
+      if (!basicQueryOnly && claimsReadOnly) {
+        unenforcedReadOnlyHints.push(processedTool.name);
+      }
+
       toolConfigs.push(toolConfig);
+    }
+
+    if (unenforcedReadOnlyHints.length > 0) {
+      logger.warning(
+        { ...context, tools: unenforcedReadOnlyHints },
+        `Tools on basic-query-only: false sources claim readOnlyHint: true, which the connection does not enforce: ${unenforcedReadOnlyHints.join(", ")}`,
+      );
     }
 
     return toolConfigs;

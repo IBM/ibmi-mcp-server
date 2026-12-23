@@ -6,10 +6,23 @@ sources:
     port: 8076
     ignore-unauthorized: false
 
+  # Tools that call schema-qualified IBM i services (table functions,
+  # procedures) are not basic queries, so mapepire-server refuses them on a
+  # basic-query-only connection. They run on this separate source instead.
+  # Their statements are fixed and every argument is a bound parameter.
+  ibmi-services:
+    host: ${DB2i_HOST}
+    user: ${DB2i_USER}
+    password: ${DB2i_PASS}
+    port: 8076
+    ignore-unauthorized: false
+    basic-query-only: false
+
 tools:
   describe_object:
     enabled: false
-    source: ibmi-system
+    # Not a basic query (CALL QSYS2.GENERATE_SQL): needs a source with basic-query-only: false.
+    source: ibmi-services
     description: Describe an SQL object by generating DDL definition
     statement: |-
       CALL QSYS2.GENERATE_SQL(

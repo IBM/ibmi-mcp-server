@@ -32,6 +32,10 @@ Pin down before writing SQL:
 - What question should the tool answer, and who calls it (an agent, an ops dashboard)?
 - Which inputs the caller should control → parameters. Everything else is fixed in the SQL.
 - Read-only or write? Default to read-only. Write tools need explicit user approval (see §3).
+- Basic query or not? Sources are basic-query-only by default: the IBM i Mapepire server then allows only a
+  `SELECT` or `WITH` over tables and views with unqualified built-in functions. A tool that writes, or calls
+  a schema-qualified IBM i service (a table function such as `TABLE(QSYS2.ACTIVE_JOB_INFO())`, a `CALL`),
+  needs a source with `basic-query-only: false` (see §4). Prefer a catalog view when one gives the same data.
 - Which file and toolset it belongs to. Ask; default to `tools-tmp/<domain>.yaml`.
 
 If an existing tools YAML file in the workspace already covers the area, extend it instead of creating a new one.
@@ -96,7 +100,7 @@ Draft the statement with `:param_name` placeholders, then test it with `execute_
 
 **Safety rules for testing:**
 
-- Only run `SELECT`, `WITH`, or `VALUES` statements while testing. `execute_sql_statement` also runs DDL/DML.
+- Only run `SELECT` or `WITH` statements while testing. `execute_sql_statement` also runs DDL/DML.
 - For a write tool (`INSERT`, `UPDATE`, `DELETE`, `CALL`, `QSYS2.QCMDEXC`), **do not execute it to test it**.
   Show the SQL and ask the user. Only run it if they explicitly approve, against a test library they name.
 - Never put credentials in SQL, YAML, or chat output.
@@ -109,15 +113,19 @@ Read `references/yaml-reference.md` first. The minimum shape:
 
 ```yaml
 sources:
-  ibmi-system:
+  # ACTIVE_JOB_INFO is a table function, which basic-query-only mode refuses,
+  # so this source turns it off. Tools that are basic queries use a source
+  # without basic-query-only: false.
+  ibmi-services:
     host: ${DB2i_HOST}
     user: ${DB2i_USER}
     password: ${DB2i_PASS}
     port: 8076
+    basic-query-only: false
 
 tools:
   list_active_jobs_for_user:
-    source: ibmi-system
+    source: ibmi-services
     description: >-
       List active jobs for a user profile, highest CPU first. Returns job name,
       type, status, CPU time, and temporary storage.
@@ -138,11 +146,9 @@ tools:
         default: 25
         min: 1
         max: 100
-    security:
-      readOnly: true
     annotations:
       title: "Active Jobs for User"
-      readOnlyHint: true
+      readOnlyHint: true   # it only reads; the source does not enforce that
       idempotentHint: true
       domain: "system"
       category: "jobs"
@@ -176,8 +182,16 @@ Rules that matter most:
 - Tool and parameter names are `snake_case`, verb first (`list_`, `get_`, `find_`, `count_`).
 - The `description` is what the agent reads to decide when to call the tool. Say what it returns and when
   to use it. Parameter descriptions should include an example value and format.
-- Write tools need `security.readOnly: false` and `annotations.readOnlyHint: false` / `destructiveHint: true`.
-  Otherwise the server rejects the statement.
+- **Basic-query-only is set on the source**, not the tool. A tool that writes or calls a schema-qualified IBM i
+  service (table function, `CALL`, `QSYS2.QCMDEXC`) goes on a source with `basic-query-only: false`; on a
+  basic-query-only source it loads but is refused when called (JSON-RPC error `-32005`). Catalog views such as
+  `QSYS2.SYSTABLES` or `QSYS2.USER_INFO` are basic queries. Keep a separate source for such tools, as the shipped
+  packs do (`ibmi-services`, `ibmi-admin`), so the other tools stay basic queries.
+- `annotations.readOnlyHint` defaults to whether the tool's source is basic-query-only, `destructiveHint` and
+  `openWorldHint` to the opposite. Set them yourself when that is wrong: a read tool on a `basic-query-only: false`
+  source gets `readOnlyHint: true`; a write tool `readOnlyHint: false` / `destructiveHint: true`.
+- `security` holds only `maxQueryLength` and `forbiddenKeywords` (extra checks). `security.readOnly` was removed
+  in 0.8.0: a file that sets it does not load.
 
 ## 5. Validate
 
@@ -203,8 +217,10 @@ It checks:
   literals, delimited identifiers and comments first), placeholders in a tool with no parameters,
   `:param IS NULL` tests on a parameter that has a default, statements that mix `?` and `:name`,
   array parameters not wrapped in `( )`.
-- **Security**: non-`SELECT/WITH/VALUES` statements that are not marked `security.readOnly: false`. The server
-  also rejects an unmarked `VALUES` statement, so write it as a `SELECT`.
+- **Security**: a warning for a statement that does not start with `SELECT`, `WITH` or `VALUES`. Such a tool
+  needs a source with `basic-query-only: false`. Basic-query-only allows only `SELECT` and `WITH` queries, so
+  write a `VALUES` statement as a `SELECT` (for example `SELECT ... FROM SYSIBM.SYSDUMMY1`). The validator does
+  not detect table functions or other schema-qualified services; check those yourself.
 - **References**: every tool's `source` and every toolset entry exists across all files given.
 
 The server applies the same schema when it loads the file: an unknown key or a missing or blank `statement`

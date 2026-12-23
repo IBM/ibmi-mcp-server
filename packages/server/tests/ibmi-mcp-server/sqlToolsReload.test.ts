@@ -136,7 +136,7 @@ describe("YAML tools load and reload", () => {
   it("serves the loaded tools and one resource per toolset from the first instance", async () => {
     const client = await connect(false);
 
-    expect(await toolNames(client)).toEqual(["describe_sql_object", "tool_a"]);
+    expect(await toolNames(client)).toEqual(["tool_a"]);
     expect(await resourceUris(client)).toEqual([
       "toolsets://",
       "toolsets://alpha",
@@ -199,11 +199,7 @@ describe("YAML tools load and reload", () => {
       expect(toolsChanged).toHaveBeenCalledTimes(1);
       expect(resourcesChanged).toHaveBeenCalledTimes(1);
     });
-    expect(await toolNames(live)).toEqual([
-      "describe_sql_object",
-      "tool_a",
-      "tool_b",
-    ]);
+    expect(await toolNames(live)).toEqual(["tool_a", "tool_b"]);
     expect(await resourceUris(live)).toEqual([
       "toolsets://",
       "toolsets://alpha",
@@ -212,11 +208,7 @@ describe("YAML tools load and reload", () => {
 
     // A fresh instance (the next HTTP request) sees it too.
     const fresh = await connect(false);
-    expect(await toolNames(fresh)).toEqual([
-      "describe_sql_object",
-      "tool_a",
-      "tool_b",
-    ]);
+    expect(await toolNames(fresh)).toEqual(["tool_a", "tool_b"]);
 
     await fresh.close();
     await live.close();
@@ -254,7 +246,7 @@ describe("YAML tools load and reload", () => {
     );
     expect(reloaded).not.toHaveBeenCalled();
     const client = await connect(false);
-    expect(await toolNames(client)).toEqual(["describe_sql_object", "tool_a"]);
+    expect(await toolNames(client)).toEqual(["tool_a"]);
     await client.close();
   });
 

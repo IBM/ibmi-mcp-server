@@ -73,6 +73,32 @@ description: "Fixes for OAuth startup errors and sign-in problems."
   <Accordion title="The client can't connect after the server restarted">
     A restart signs everyone out. The client should start a new sign-in. If it keeps retrying old tokens, clear its stored sign-in for the server and connect again.
   </Accordion>
+
+  <Accordion title="Every sign-on is not permitted, and the log names the mapepire-server version">
+    The sign-in page says `This user profile is not permitted to connect through Mapepire on the IBM i.` and the log shows `mapepire-server <version> < required 2.6.0 for basic-query-only (the built-in sign-on connections). ...` (or `Could not read the mapepire-server version for the built-in sign-on connections ...`). Basic-query-only, on by default, needs mapepire-server 2.6.0 or later: an older one would not check statements, so the server refuses the connection. Upgrade on the IBM i (`yum upgrade mapepire-server`, then restart the Mapepire service). People can sign in again right after; no server restart is needed. See [Requirements](/server-config/basic-query-only#requirements).
+  </Accordion>
+</AccordionGroup>
+
+## Second connection
+
+Some tools run on a second IBM i connection of the person's sign-in: YAML tools whose source sets a `basic-query-only` different from `IBMI_BASIC_QUERY_ONLY`, and, with `IBMI_BUILTIN_FULL_ACCESS_TOOLS=true`, `describe_sql_object`, `get_related_objects` and `validate_query`. See [Second connection](/server-config/oauth-reference#second-connection) and [Built-in IBM i sign-on](/server-config/basic-query-only#built-in-ibm-i-sign-on).
+
+<AccordionGroup>
+  <Accordion title="This tool runs on a second IBM i connection of your sign-on ... Retry the call.">
+    Expected on the first call that needs the second connection. It can only open at a token refresh. Retry the call: the client is told to refresh, the refresh opens the connection, and the call runs. If the retry fails the same way, the client doesn't refresh its token when the server answers 401; check that it supports refresh tokens.
+  </Accordion>
+
+  <Accordion title="The server is at OAUTH_MAX_CONNECTIONS; the second IBM i connection this tool needs could not be opened.">
+    All `OAUTH_MAX_CONNECTIONS` connections are in use, second connections included. Try again later, or raise `OAUTH_MAX_CONNECTIONS`. The log shows `alternate_failed`.
+  </Accordion>
+
+  <Accordion title="The second IBM i connection this tool needs could not be opened: the Mapepire server refused it ...">
+    Mapepire refused the second connection. Either a security rule of the IBM i refuses this person, or mapepire-server is older than 2.6.0. Lift the rule for this person or upgrade mapepire-server. This doesn't count as a failed sign-on.
+  </Accordion>
+
+  <Accordion title="The second IBM i connection this tool needs could not be opened. Try again later.">
+    The connection failed for another reason, such as the IBM i being unreachable. The `alternate_failed` log line has the `reason`. The sign-in and the primary connection stay; calls that need the second connection get this message for a short while, then the server tries again.
+  </Accordion>
 </AccordionGroup>
 
 ## Tokens (identity provider)

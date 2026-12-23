@@ -149,6 +149,14 @@ export interface FakeMapepireOptions {
   certNames?: string[];
   /** Present a self-signed certificate that has expired. */
   expiredSelfSignedCert?: boolean;
+  /** What `getversion` answers; `null` fails it. Default: `2.6.0`. */
+  version?: string | null;
+  /**
+   * Refuse, on a connection that sent `access=read only`, every statement
+   * that is not a basic query, as mapepire-server's basic-query-only mode
+   * does. Default: false.
+   */
+  enforceBasicQueryOnly?: boolean;
 }
 
 /** A running fake. The settable members take effect on the next request. */
@@ -161,6 +169,8 @@ export interface FakeMapepire {
   accounts: Record<string, string>;
   signOn: Record<string, SignOnBehaviour>;
   statements: Array<{ match: string; reply: StatementReply }>;
+  version: string | null;
+  enforceBasicQueryOnly: boolean;
   upgrades: number;
   httpRequests: number;
   readonly connects: ConnectRecord[];
@@ -311,6 +321,20 @@ export function generateCertificates(
 const HOST_SERVER_REJECTION =
   "java.sql.SQLNonTransientConnectionException: The application server rejected the connection.";
 
+/**
+ * mapepire-server's basic-query-only refusal of a statement, with its SQLSTATE
+ * and code. It never refuses a connection for not asking for the mode.
+ */
+const BASIC_QUERY_REFUSAL = "Only basic queries are allowed";
+
+/**
+ * Roughly what mapepire-server's basic-query-only mode allows: a query, and
+ * no schema-qualified function. Enough to tell the fake's statements apart.
+ */
+function isBasicQuery(sql: string): boolean {
+  return /^\s*(SELECT|WITH)\b/i.test(sql) && !/\b\w+\.\w+\s*\(/.test(sql);
+}
+
 /** The error text of a failed connect, or `undefined` when it succeeds. */
 function connectError(
   behaviour: SignOnBehaviour | undefined,
@@ -377,6 +401,8 @@ export async function startFakeMapepire(
     accounts: options.accounts ?? { [FAKE_PROFILE]: FAKE_PASSWORD },
     signOn: options.signOn ?? {},
     statements: options.statements ?? [],
+    version: options.version === undefined ? "2.6.0" : options.version,
+    enforceBasicQueryOnly: options.enforceBasicQueryOnly ?? false,
     upgrades: 0,
     httpRequests: 0,
     connects: [],
@@ -433,6 +459,8 @@ export async function startFakeMapepire(
     /** Rows not yet fetched, by the id of the request that ran the statement. */
     const cursors = new Map<string, unknown[]>();
     let connected = false;
+    /** Whether this socket's `connect` sent `access=read only`. */
+    let basicQueryOnly = false;
 
     const reply = (id: string, fields: Record<string, unknown>) =>
       client.send(`${JSON.stringify({ id, ...fields, execution_time: 1 })}\n`);
@@ -471,6 +499,9 @@ export async function startFakeMapepire(
         if (typeof behaviour === "object") return reply(id, behaviour.reply);
         if (error !== undefined) return fail(id, error);
         connected = true;
+        basicQueryOnly = String(request.props ?? "")
+          .toLowerCase()
+          .includes("access=read only");
         record.job = `${100000 + ++jobs}/QUSER/QZDASOINIT`;
         return reply(id, { job: record.job, success: true });
       }
@@ -481,6 +512,16 @@ export async function startFakeMapepire(
         case "prepare_sql_execute": {
           if (!connected) return fail(id, "Not connected");
           const sql = String(request.sql);
+          if (
+            fake.enforceBasicQueryOnly &&
+            basicQueryOnly &&
+            !isBasicQuery(sql)
+          ) {
+            return fail(id, BASIC_QUERY_REFUSAL, {
+              sql_state: "42505",
+              sql_rc: -99999,
+            });
+          }
           const answer: StatementReply = fake.statements.find(({ match }) =>
             sql.includes(match),
           )?.reply ?? { rows: [] };
@@ -528,6 +569,15 @@ export async function startFakeMapepire(
         case "exit":
           connected = false;
           return reply(id, { success: true });
+        case "getversion":
+          if (fake.version === null) {
+            return fail(id, `Unknown request type: ${request.type}`);
+          }
+          return reply(id, {
+            version: fake.version,
+            build_date: "2026-11-17",
+            success: true,
+          });
         default:
           return fail(id, `Unknown request type: ${request.type}`);
       }

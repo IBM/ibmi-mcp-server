@@ -65,6 +65,7 @@ const ENV_NAMES = [
   "DB2i_SSH_KEY",
   "DB2i_IGNORE_UNAUTHORIZED",
   "DB2i_JDBC_OPTIONS",
+  "IBMI_BASIC_QUERY_ONLY",
 ] as const;
 
 const saved = {
@@ -723,8 +724,14 @@ describe("built-in OAuth: what the server refuses to start with", () => {
             "DB2i_IGNORE_UNAUTHORIZED=true: the Mapepire certificate is not verified, so the IBM i passwords users type on the sign-in page are sent to a server whose identity is not checked. Set DB2i_SERVER_CERT_FILE or DB2i_CA_FILE instead to verify it.",
           ],
         ]);
-        expect(lines).toHaveLength(1);
-        expect(lines[0]).not.toContain(FAKE_PASSWORD);
+        // The warning, and the line saying the server supports
+        // basic-query-only (the version check after the sign-on).
+        expect(lines).toHaveLength(2);
+        expect(lines[1]).toContain("basic-query-only supported");
+        for (const line of lines) {
+          expect(line).not.toContain(FAKE_PASSWORD);
+          expect(line).not.toContain(FAKE_PROFILE);
+        }
         if (outcome.class === "ok") await outcome.session.close();
       },
     );
@@ -804,13 +811,13 @@ describe("built-in OAuth: what the server refuses to start with", () => {
   });
 
   it.each([
-    [undefined, "prompt=false"],
+    [undefined, "prompt=false;access=read only"],
     [
       "naming=system;libraries=LIBA,LIBB",
-      "prompt=false;naming=system;libraries=LIBA,LIBB",
+      "prompt=false;naming=system;libraries=LIBA,LIBB;access=read only",
     ],
   ])(
-    "signs on with DB2i_JDBC_OPTIONS=%s and the pinned certificate of DB2i_SERVER_CERT_FILE: prompt=false comes first",
+    "signs on with DB2i_JDBC_OPTIONS=%s and the pinned certificate of DB2i_SERVER_CERT_FILE: prompt=false comes first, access=read only last",
     async (options, props) => {
       if (options !== undefined) process.env.DB2i_JDBC_OPTIONS = options;
       config.oauth.mapepire.serverCertFile = writeFile("pin.pem", fake.certPem);
@@ -828,6 +835,26 @@ describe("built-in OAuth: what the server refuses to start with", () => {
       if (outcome.class === "ok") await outcome.session.close();
     },
   );
+
+  it("signs on with access=read call and asks no version with IBMI_BASIC_QUERY_ONLY=false", async () => {
+    process.env.IBMI_BASIC_QUERY_ONLY = "false";
+    config.oauth.mapepire.serverCertFile = writeFile("pin.pem", fake.certPem);
+
+    const outcome = await createBuiltinMapepireClient().signOn(
+      FAKE_PROFILE,
+      Buffer.from(FAKE_PASSWORD),
+      "test-grant",
+    );
+
+    expect(outcome.class).toBe("ok");
+    expect(fake.connects[0]).toMatchObject({
+      props: "prompt=false;access=read call",
+    });
+    expect(fake.requests.filter(({ type }) => type === "getversion")).toEqual(
+      [],
+    );
+    if (outcome.class === "ok") await outcome.session.close();
+  });
 
   it("verifies the Mapepire certificate against DB2i_CA_FILE, and against Node's trust store without either file", async () => {
     const signOnHere = () =>

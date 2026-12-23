@@ -102,6 +102,7 @@ const POOL_SIZE = Buffer.poolSize;
 
 afterEach(async () => {
   Buffer.poolSize = POOL_SIZE;
+  delete process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS;
   await running?.close();
   running = undefined;
   vi.useRealTimers();
@@ -247,6 +248,16 @@ const refresh = (refreshToken: Buffer) =>
 
 /** Calls a built-in tool as the holder of an access token. */
 async function listSchemas(accessToken: Buffer): Promise<void> {
+  const result = await callTool(accessToken, "list_schemas", {});
+  expect(result.isError).toBeFalsy();
+}
+
+/** Calls a built-in tool as an MCP client signed on with `accessToken`. */
+async function callTool(
+  accessToken: Buffer,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ isError?: unknown }> {
   // The access token is a header on every MCP request: a string by nature.
   const bearer = accessToken.toString("latin1");
   const client = new Client({ name: "memory-test", version: "0.0.0" });
@@ -256,11 +267,9 @@ async function listSchemas(accessToken: Buffer): Promise<void> {
     }),
   );
   try {
-    const result = await client.callTool({
-      name: "list_schemas",
-      arguments: {},
-    });
-    expect(result.isError).toBeFalsy();
+    return (await client.callTool({ name, arguments: args })) as {
+      isError?: unknown;
+    };
   } finally {
     await client.close();
   }
@@ -377,6 +386,8 @@ it("leaves no string with the password, the code or a refresh token in the heap,
     toolsYamlPath: undefined,
     ibmi_enableDefaultTools: true,
   });
+  // Registers the built-in tools that run on the alternate connection.
+  process.env.IBMI_BUILTIN_FULL_ACCESS_TOOLS = "true";
   Object.assign(config.oauth.mapepire, {
     host: "127.0.0.1",
     port: isolated.port,
@@ -528,6 +539,57 @@ it("leaves no string with the password, the code or a refresh token in the heap,
   expect(pool.includes(password())).toBe(false);
   expect(pool.includes(first.refreshToken)).toBe(false);
   expect(pool.includes(second.refreshToken)).toBe(false);
+
+  // --- The alternate connection, opened by a refresh with the sealed password
+  // get_related_objects needs a connection without basic-query-only: its
+  // first call asks for the signed-on user's alternate connection and fails.
+  const related = { library_name: "QIWS", file_name: "QCUSTCDT" };
+  expect(
+    (await callTool(second.accessToken, "get_related_objects", related))
+      .isError,
+  ).toBeTruthy();
+  const askedFor = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${second.accessToken.toString("latin1")}`,
+    },
+  });
+  expect(askedFor.status).toBe(401);
+  const third = await refresh(second.refreshToken);
+  // Waits for the alternate connection, then runs on it.
+  expect(
+    (await callTool(third.accessToken, "get_related_objects", related)).isError,
+  ).toBeFalsy();
+  expect((await isolated.state()).connects).toMatchObject([
+    { profile: PROFILE, passwordMatched: true },
+    { profile: PROFILE, passwordMatched: true },
+    {
+      profile: PROFILE,
+      passwordMatched: true,
+      application: expect.stringMatching(/\/alt$/),
+    },
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+
+  snapshot = heapSnapshot();
+  expect(occurrences(snapshot, passwordNeedles())).toEqual({
+    password: 0,
+    passwordStart: 0,
+    passwordEnd: 0,
+    upperCased: 0,
+    upperCasedPart: 0,
+    base64: 0,
+    base64Part: 0,
+  });
+  expect(occurrences(snapshot, tokenNeedles(second.refreshToken))).toEqual(
+    NONE,
+  );
+  expect(occurrences(snapshot, tokenNeedles(third.refreshToken))).toEqual(NONE);
+  expect(Buffer.allocUnsafe(1).buffer === poolBefore).toBe(true);
+  const poolAfter = Buffer.from(poolBefore);
+  expect(poolAfter.includes(password())).toBe(false);
+  expect(poolAfter.includes(third.refreshToken)).toBe(false);
+
   // Kept reachable until here.
   expect(canary.length + longCanary.length).toBe(5048);
 }, 180_000);

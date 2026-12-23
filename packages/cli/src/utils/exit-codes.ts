@@ -94,8 +94,10 @@ const SQLSTATE_SUFFIX = /, ([0-9A-Z]{5}), -?\d+\s*$/;
 // Whole words only: a table named AUTHORS is not an authentication failure.
 const AUTH_MESSAGE =
   /\b(authentication|unauthorized|credentials?|password|login failed)\b|server response: 401\b/i;
+// Not "read-only": read-only mode is gone, and the word now shows up in the
+// errors for its removed settings, which are configuration errors.
 const SECURITY_MESSAGE =
-  /\b(read-only|readonly|security|forbidden|blocked|not allowed|mutations?)\b/i;
+  /\b(security|forbidden|blocked|not allowed|mutations?)\b/i;
 const SQL_MESSAGE = /\b(sql\w*|query|syntax error)\b/i;
 const CONNECTION_MESSAGE =
   /\b(connect|connection|econn\w+|enotfound|etimedout|ehostunreach|timeout|timed out|socket|certificate)\b/i;
@@ -136,6 +138,13 @@ export function classifyError(error: Error): ClassifiedError {
 
   if (systemCode && CONNECTION_CODE.test(systemCode)) return connection();
 
+  // A statement mapepire-server's basic-query-only mode refused. Checked
+  // before the SQLSTATE: Mapepire reports the refusal with one (42505).
+  const { details: errorDetails } = error as {
+    details?: Record<string, unknown>;
+  };
+  if (errorDetails?.["basicQueryOnly"] === true) return security();
+
   const msg = error.message;
   const sqlState = SQLSTATE_SUFFIX.exec(msg)?.[1];
   if (sqlState) {
@@ -149,9 +158,8 @@ export function classifyError(error: Error): ClassifiedError {
   if (rpcCode === RpcCode.Forbidden) return security();
   if (rpcCode === RpcCode.ValidationError) {
     // The server uses this code for syntax errors and bad tool parameters
-    // too; the SQL security validators add `violations` or `readOnly`.
-    const { details } = error as { details?: Record<string, unknown> };
-    if (details?.["violations"] || details?.["readOnly"] === true) {
+    // too; the SQL security validator (forbidden keywords) adds `violations`.
+    if (errorDetails?.["violations"]) {
       return security();
     }
   }

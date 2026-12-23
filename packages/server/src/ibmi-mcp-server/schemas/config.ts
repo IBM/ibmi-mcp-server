@@ -97,6 +97,12 @@ export const SourceConfigSchema = z
     port: MapepirePortSchema.optional().describe(
       "Mapepire daemon port (default: 8076). Not used over SSH.",
     ),
+    "basic-query-only": z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this source's connections ask mapepire-server for basic-query-only mode, in which it refuses everything but SELECT / WITH over tables and views with unqualified built-in functions. Default: IBMI_BASIC_QUERY_ONLY (true). Set false only for a source whose tools need CALL, schema-qualified IBM i services or writes.",
+      ),
     "ssh-key": z
       .string()
       .min(1, "ssh-key cannot be empty")
@@ -193,16 +199,12 @@ export const SourceConfigSchema = z
   .describe("Database connection configuration");
 
 /**
- * SQL tool security configuration schema
+ * SQL tool security configuration schema. Extra checks only: which
+ * statements may run is decided by the tool's source being
+ * basic-query-only (`sources.<name>.basic-query-only`).
  */
 export const SqlToolSecurityConfigSchema = z
   .strictObject({
-    readOnly: z
-      .boolean()
-      .optional()
-      .describe(
-        "Whether to restrict to read-only operations (default: true for safety)",
-      ),
     maxQueryLength: z
       .number()
       .optional()
@@ -210,9 +212,11 @@ export const SqlToolSecurityConfigSchema = z
     forbiddenKeywords: z
       .array(z.string())
       .optional()
-      .describe("Additional forbidden SQL keywords beyond the default list"),
+      .describe("SQL keywords the statement must not contain"),
   })
-  .describe("Security configuration for SQL tool execution");
+  .describe(
+    "Extra checks on the tool's SQL. Whether it may write is set on its source (basic-query-only).",
+  );
 
 /**
  * SQL tool configuration schema

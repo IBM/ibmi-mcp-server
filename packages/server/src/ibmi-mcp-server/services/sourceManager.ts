@@ -26,6 +26,12 @@ import {
   PoolHealthStatus,
 } from "./baseConnectionPool.js";
 import { mapepireCaPem } from "../utils/mapepirePoolTls.js";
+import {
+  applyBasicQueryOnly,
+  withoutAccess,
+  BASIC_QUERY_ONLY_SOURCE_KEY,
+  requestsBasicQueryOnly,
+} from "./basicQueryOnly.js";
 
 /**
  * Multi-source connection manager
@@ -34,6 +40,32 @@ import { mapepireCaPem } from "../utils/mapepirePoolTls.js";
 export class SourceManager extends BaseConnectionPool<string> {
   private static instance: SourceManager | undefined;
   private sourceConfigs: Map<string, SourceConfig> = new Map();
+
+  /**
+   * Whether a source asks for basic-query-only mode: its own
+   * `basic-query-only`, else `IBMI_BASIC_QUERY_ONLY`.
+   */
+  static isBasicQueryOnly(sourceConfig: SourceConfig): boolean {
+    return sourceConfig[BASIC_QUERY_ONLY_SOURCE_KEY] ?? config.basicQueryOnly;
+  }
+
+  /**
+   * Whether a source's connections end up basic-query-only: it asks for the
+   * mode, or its JDBC options (YAML `jdbc-options`, then `DB2i_JDBC_OPTIONS`)
+   * send `access=read only` anyway.
+   */
+  static sendsBasicQueryOnly(sourceConfig: SourceConfig): boolean {
+    return (
+      SourceManager.isBasicQueryOnly(sourceConfig) ||
+      requestsBasicQueryOnly(
+        sourceConfig["jdbc-options"] as JDBCOptions | undefined,
+      )
+    );
+  }
+
+  protected override poolOwner(sourceName: string): string {
+    return `source '${sourceName}'`;
+  }
 
   /**
    * Get the singleton instance of the SourceManager
@@ -115,11 +147,25 @@ export class SourceManager extends BaseConnectionPool<string> {
         const yamlJdbc = sourceConfig["jdbc-options"] as
           | JDBCOptions
           | undefined;
-        const envJdbc = config.db2iJdbcOptions;
-        const mergedJdbc: JDBCOptions | undefined =
+        // DB2i_JDBC_OPTIONS without its access, which belongs to the
+        // built-in pools.
+        const envJdbc = withoutAccess(config.db2iJdbcOptions);
+        const basicQueryOnly = SourceManager.isBasicQueryOnly(sourceConfig);
+        // access=read only when the source is basic-query-only; a
+        // conflicting access is a configuration error, not a silent override.
+        const mergedJdbc = applyBasicQueryOnly(
           yamlJdbc || envJdbc
             ? { ...(yamlJdbc ?? {}), ...(envJdbc ?? {}) }
-            : undefined;
+            : undefined,
+          basicQueryOnly,
+          `source '${sourceName}' (YAML jdbc-options)`,
+        );
+        if (!basicQueryOnly && requestsBasicQueryOnly(mergedJdbc)) {
+          logger.warning(
+            { ...operationContext, sourceName },
+            `Source '${sourceName}' sets ${BASIC_QUERY_ONLY_SOURCE_KEY}: false, but its JDBC options still send access=read only, so mapepire-server keeps the pool basic-query-only.`,
+          );
+        }
 
         // A source connects over SSH when it has an SSH key: its own `ssh-key`
         // or else DB2i_SSH_KEY. It connects to its own host as its own user.

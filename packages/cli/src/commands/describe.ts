@@ -6,7 +6,11 @@
  */
 
 import { Command } from "commander";
-import { withConnection } from "../utils/command-helpers.js";
+import { getFormat, withConnection } from "../utils/command-helpers.js";
+import {
+  addBasicQueryOnlyFlags,
+  refuseWithoutFullAccess,
+} from "../utils/basic-query-only.js";
 import { OBJECT_TYPES, type SdkContext } from "@ibm/ibmi-mcp-server/tools";
 import { ExitCode, UsageError } from "../utils/exit-codes.js";
 
@@ -29,13 +33,28 @@ function parseObjectRef(ref: string): { library?: string; name: string } {
 }
 
 export function registerDescribeCommand(program: Command): void {
-  program
+  const command = program
     .command("describe <objects>")
     .description(
       "Generate DDL for one or more SQL objects (comma-separated LIBRARY.OBJECT)",
     )
-    .option("--type <type>", `Object type: ${OBJECT_TYPES.join(", ")}`, "TABLE")
-    .action(async (objects: string, opts, cmd: Command) => {
+    .option(
+      "--type <type>",
+      `Object type: ${OBJECT_TYPES.join(", ")}`,
+      "TABLE",
+    );
+  addBasicQueryOnlyFlags(command).action(
+    async (objects: string, opts, cmd: Command) => {
+      // CALL QSYS2.GENERATE_SQL needs a connection without basic-query-only.
+      if (
+        refuseWithoutFullAccess(
+          getFormat(cmd),
+          cmd.optsWithGlobals(),
+          "describe",
+        )
+      ) {
+        return;
+      }
       const objectType = (opts["type"] as string).toUpperCase();
       if (!OBJECT_TYPES.includes(objectType as (typeof OBJECT_TYPES)[number])) {
         process.stderr.write(
@@ -108,5 +127,6 @@ export function registerDescribeCommand(program: Command): void {
           };
         },
       );
-    });
+    },
+  );
 }

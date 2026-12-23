@@ -35,6 +35,65 @@ const SHELL_SSH = {
   technique: process.env.DB2i_SSH_TECHNIQUE,
 };
 
+/** `DB2i_JDBC_OPTIONS` from the shell, read when the CLI starts. */
+const SHELL_JDBC_OPTIONS = process.env.DB2i_JDBC_OPTIONS;
+
+/**
+ * The `DB2i_JDBC_OPTIONS` of a system's connection. Without
+ * basic-query-only, `--no-basic-query-only` means "I mean to write": the
+ * connection gets `access=all` unless the shell sets `access` (the MCP
+ * server's built-in pool would default to `access=read call`).
+ */
+function jdbcOptionsFor(basicQueryOnly: boolean): string | undefined {
+  const shell = SHELL_JDBC_OPTIONS?.trim();
+  if (basicQueryOnly) {
+    return shell || undefined;
+  }
+  const setsAccess = (shell ?? "")
+    .split(";")
+    .some((pair) => pair.split("=")[0]?.trim().toLowerCase() === "access");
+  if (setsAccess) {
+    return shell;
+  }
+  return shell ? `${shell.replace(/;+$/, "")};access=all` : "access=all";
+}
+
+/**
+ * The variables of a system's basic-query-only settings, as the pool reads
+ * them. They are part of the session identity (`session/paths.ts`), so
+ * everything that looks for a session must see the same values as the command
+ * that opened it.
+ */
+function basicQueryOnlyEnv(
+  config: ResolvedSystem["config"],
+): Record<string, string | undefined> {
+  return {
+    IBMI_BASIC_QUERY_ONLY: String(config.basicQueryOnly),
+    IBMI_BUILTIN_FULL_ACCESS_TOOLS: String(config.builtinFullAccessTools),
+    DB2i_JDBC_OPTIONS: jdbcOptionsFor(config.basicQueryOnly),
+  };
+}
+
+/**
+ * Runs `fn` with the basic-query-only variables of a system set, then puts
+ * the environment back.
+ */
+export function withBasicQueryOnlyEnv<T>(
+  config: ResolvedSystem["config"],
+  fn: () => T,
+): T {
+  const env = basicQueryOnlyEnv(config);
+  const saved = Object.fromEntries(
+    Object.keys(env).map((name) => [name, process.env[name]]),
+  );
+  for (const [name, value] of Object.entries(env)) setOrDelete(name, value);
+  try {
+    return fn();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) setOrDelete(name, value);
+  }
+}
+
 function setOrDelete(name: string, value: string | undefined): void {
   if (value) process.env[name] = value;
   else delete process.env[name];
@@ -70,6 +129,10 @@ export function applySystemEnv(
   setOrDelete("DB2i_SSH_TECHNIQUE", config.sshTechnique ?? SHELL_SSH.technique);
   // The pool reads it at each statement; the session host inherits it
   process.env.MCP_POOL_QUERY_TIMEOUT_MS = queryTimeoutMs(config);
+  // Basic-query-only, as the server code reads it when the pool opens.
+  for (const [name, value] of Object.entries(basicQueryOnlyEnv(config))) {
+    setOrDelete(name, value);
+  }
 }
 
 /** Whether commands on this system share a session. */

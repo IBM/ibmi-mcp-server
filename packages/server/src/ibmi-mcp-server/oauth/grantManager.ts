@@ -52,6 +52,7 @@ import {
   type AuthRefusal,
   type CodeExchangeRequest,
   type CreateGrantManager,
+  type GrantConnection,
   type GrantId,
   type GrantIdentity,
   type GrantRecord,
@@ -121,7 +122,44 @@ interface GrantState {
   lastPingAt: number;
   /** Pings in a row that got no pong. */
   missedPongs: number;
+
+  // The alternate connection: the opposite basic-query-only setting, opened
+  // on demand inside a refresh (only a refresh can unseal the password).
+
+  /** The alternate connection, when it is open or closing. */
+  alternate: MapepireSession | null;
+  /**
+   * A statement asked for the alternate connection while it was not open:
+   * the next `authenticate` answers `connection_closed`, and the refresh
+   * that follows opens it.
+   */
+  alternateWanted: boolean;
+  /** Statements running or waiting on the alternate connection. */
+  alternateStatements: number;
+  /** Settles when the last statement queued on it so far has finished. */
+  alternateLastStatement: Promise<void>;
+  /** The reconnect that opens it, in flight. It never rejects. */
+  alternateReconnect?: Promise<void>;
+  /** No alternate sign-on is started before this time. */
+  alternateRetryAfter: number;
+  /** Why it could not be opened; what calls get until `alternateRetryAfter`. */
+  alternateFailure?: string;
+  /** Its last use, for its own idle close. */
+  alternateLastUsedAt: number;
 }
+
+/** A statement for the alternate connection while it is not open. */
+const ALTERNATE_RETRY =
+  "This tool runs on a second IBM i connection of your sign-on, which opens at your client's next token refresh. Retry the call.";
+/** The alternate connection could not be opened: Mapepire refused it. */
+const ALTERNATE_NOT_PERMITTED =
+  "The second IBM i connection this tool needs could not be opened: the Mapepire server refused it (a security rule of the IBM i may refuse this user, or the Mapepire server is older than 2.6.0). Try again later.";
+/** The alternate connection could not be opened for another reason. */
+const ALTERNATE_UNAVAILABLE =
+  "The second IBM i connection this tool needs could not be opened. Try again later.";
+/** The alternate connection was not opened: no connection was free. */
+const ALTERNATE_AT_CAPACITY =
+  "The server is at OAUTH_MAX_CONNECTIONS; the second IBM i connection this tool needs could not be opened. Try again later.";
 
 /** A profile's row in QSYS2.USER_INFO_BASIC. */
 interface ProfileInfo {
@@ -279,8 +317,15 @@ export const createGrantManager: CreateGrantManager = ({
     void tracked(session.close());
   }
 
+  /** Open IBM i connections: every grant's primary and alternate ones. */
   function openConnections(): number {
-    return store.all().filter((grant) => grant.session?.isOpen).length;
+    let open = store.all().filter((grant) => grant.session?.isOpen).length;
+    for (const state of states.values()) {
+      if (state.alternate?.isOpen) {
+        open++;
+      }
+    }
+    return open;
   }
 
   function accessTokenTtlMs(): number {
@@ -317,8 +362,48 @@ export const createGrantManager: CreateGrantManager = ({
     return tracked(session.close());
   }
 
+  /** Follows a grant's alternate connection: one that is lost leaves it closed. */
+  function watchAlternate(
+    grantId: GrantId,
+    state: GrantState,
+    session: MapepireSession,
+  ): void {
+    session.onClose((reason) => {
+      if (state.alternate !== session) {
+        return;
+      }
+      state.alternate = null;
+      const grant = store.get(grantId);
+      audit("warning", "alternate_closed", {
+        ...(grant ? about(grant) : { grantId }),
+        job: session.jobName,
+        reason,
+      });
+    });
+  }
+
+  /** Closes a grant's alternate connection and keeps the grant. */
+  function closeAlternate(
+    grant: GrantRecord,
+    state: GrantState,
+    reason: "idle" | "grant_ended",
+  ): Promise<void> {
+    const session = state.alternate;
+    if (!session) {
+      return Promise.resolve();
+    }
+    audit("info", "alternate_closed", {
+      ...about(grant),
+      job: session.jobName,
+      reason,
+    });
+    state.alternate = null;
+    return tracked(session.close());
+  }
+
   /** What follows a grant's removal from the store. */
   function discard(grant: GrantRecord, reason: EndReason): Promise<void> {
+    const state = states.get(grant.grantId);
     states.delete(grant.grantId);
     if (store.ofProfile(grant.profile).length === 0) {
       failedReconnects.delete(grant.profile);
@@ -326,7 +411,10 @@ export const createGrantManager: CreateGrantManager = ({
     audit("info", "grant_ended", { ...about(grant), reason });
     const { session } = grant;
     grant.session = null;
-    return session ? tracked(session.close()) : Promise.resolve();
+    return Promise.all([
+      session ? tracked(session.close()) : undefined,
+      state ? closeAlternate(grant, state, "grant_ended") : undefined,
+    ]).then(() => undefined);
   }
 
   /**
@@ -430,6 +518,12 @@ export const createGrantManager: CreateGrantManager = ({
       retryAfter: 0,
       lastPingAt: at,
       missedPongs: 0,
+      alternate: null,
+      alternateWanted: false,
+      alternateStatements: 0,
+      alternateLastStatement: Promise.resolve(),
+      alternateRetryAfter: 0,
+      alternateLastUsedAt: at,
     });
     watch(grantId, session);
     // The password was changed since an earlier sign-on of the profile: what
@@ -710,9 +804,210 @@ export const createGrantManager: CreateGrantManager = ({
   }
 
   /**
-   * Starts the one reconnect of a grant without a connection: the presented
-   * refresh token unwraps the grant key, which decrypts the password for one
-   * sign-on. Returns at once.
+   * The alternate connection could not be opened: calls get `message` until
+   * the cool-down has passed, and nothing asks for a refresh meanwhile.
+   */
+  function alternateFailed(
+    grant: GrantRecord,
+    state: GrantState,
+    reason: string,
+    message: string,
+    backoffMs: number,
+  ): void {
+    state.alternateWanted = false;
+    state.alternateFailure = message;
+    state.alternateRetryAfter = now() + backoffMs;
+    audit("warning", "alternate_failed", { ...about(grant), reason });
+  }
+
+  /** What the one sign-on attempt of an alternate connection led to. */
+  function alternateReconnected(
+    grant: GrantRecord,
+    state: GrantState,
+    outcome: SignOnOutcome,
+  ): void {
+    const live =
+      store.get(grant.grantId) === grant && states.get(grant.grantId) === state;
+    switch (outcome.class) {
+      case "ok":
+        failedReconnects.delete(grant.profile);
+        if (!live) {
+          closeSession(outcome.session);
+          return;
+        }
+        state.alternate = outcome.session;
+        state.alternateFailure = undefined;
+        state.alternateRetryAfter = 0;
+        // A new alternate connection gets a whole idle period.
+        state.alternateLastUsedAt = now();
+        watchAlternate(grant.grantId, state, outcome.session);
+        audit("info", "alternate_opened", {
+          ...about(grant),
+          alternateJob: outcome.session.jobName,
+        });
+        return;
+      case "rejected":
+        // The same stored password as the primary connection's: stale for
+        // every grant of the profile that sealed it.
+        audit("warning", "reconnect_rejected", {
+          ...about(grant),
+          detail: outcome.detail,
+        });
+        endGrantsSealedBy(
+          grant.profile,
+          grant.passwordChangeDate,
+          "reconnect_rejected",
+        );
+        return;
+      case "mapepire":
+        // A security rule of the IBM i refuses the user, or the server is too
+        // old for a basic-query-only connection: the grant itself is fine.
+        alternateFailed(
+          grant,
+          state,
+          "not_permitted",
+          ALTERNATE_NOT_PERMITTED,
+          RECONNECT_BACKOFF_MS.other,
+        );
+        return;
+      case "pre":
+        alternateFailed(
+          grant,
+          state,
+          "pre",
+          ALTERNATE_UNAVAILABLE,
+          RECONNECT_BACKOFF_MS.pre,
+        );
+        return;
+      default:
+        // Not counted as a failed reconnect: the primary connection works,
+        // so the stored password is not in doubt, and a failing alternate
+        // connection must not end the grants nor delay the primary's retry.
+        alternateFailed(
+          grant,
+          state,
+          outcome.class,
+          ALTERNATE_UNAVAILABLE,
+          RECONNECT_BACKOFF_MS.other,
+        );
+    }
+  }
+
+  /**
+   * One sign-on attempt with the stored password, through the throttle.
+   * `undefined` when the throttle refused it (nothing was sent). Never
+   * rejects.
+   */
+  async function signOnWithStoredPassword(
+    grant: GrantRecord,
+    password: Buffer,
+    connection: "primary" | "alternate",
+  ): Promise<SignOnOutcome | string> {
+    const decision = throttle.begin(grant.profile, now(), true);
+    if (decision !== "ok") {
+      return decision;
+    }
+    let outcome: SignOnOutcome = { class: "pre" };
+    try {
+      outcome = await mapepire.signOn(
+        grant.profile,
+        password,
+        grant.grantId,
+        connection,
+      );
+    } catch {
+      outcome = { class: "other" };
+    } finally {
+      throttle.end(grant.profile, outcome, now());
+    }
+    return outcome;
+  }
+
+  /**
+   * Reopens a grant's connections inside one refresh, with one unsealed
+   * password: the primary one when asked, then the alternate one, only while
+   * the primary one is open (a failed primary sign-on is not repeated). The
+   * password is zero-filled once both have settled. Never rejects.
+   */
+  async function reconnectWithAlternate(
+    grant: GrantRecord,
+    state: GrantState,
+    password: Buffer,
+    primary: boolean,
+  ): Promise<void> {
+    // `startReconnect` counted one connecting slot per sign-on.
+    let slots = primary ? 2 : 1;
+    const release = (): void => {
+      if (slots > 0) {
+        slots--;
+        connecting--;
+      }
+    };
+    try {
+      if (primary) {
+        const outcome = await signOnWithStoredPassword(
+          grant,
+          password,
+          "primary",
+        );
+        release();
+        if (typeof outcome === "string") {
+          audit("warning", "reconnect_unavailable", {
+            ...about(grant),
+            reason: outcome,
+          });
+        } else {
+          reconnected(grant, state, outcome);
+        }
+        state.reconnect = undefined;
+      }
+      if (
+        store.get(grant.grantId) === grant &&
+        states.get(grant.grantId) === state &&
+        grant.session?.isOpen
+      ) {
+        const outcome = await signOnWithStoredPassword(
+          grant,
+          password,
+          "alternate",
+        );
+        if (typeof outcome === "string") {
+          alternateFailed(
+            grant,
+            state,
+            outcome,
+            ALTERNATE_UNAVAILABLE,
+            RECONNECT_BACKOFF_MS.pre,
+          );
+        } else {
+          alternateReconnected(grant, state, outcome);
+        }
+      } else if (states.get(grant.grantId) === state) {
+        alternateFailed(
+          grant,
+          state,
+          "primary_closed",
+          ALTERNATE_UNAVAILABLE,
+          RECONNECT_BACKOFF_MS.pre,
+        );
+      }
+    } finally {
+      zeroFill(password);
+      while (slots > 0) {
+        release();
+      }
+      if (primary) {
+        state.reconnect = undefined;
+      }
+      state.alternateReconnect = undefined;
+    }
+  }
+
+  /**
+   * Starts the one reconnect of a grant: the presented refresh token unwraps
+   * the grant key, which decrypts the password for the sign-ons it asks
+   * for (its primary connection, its alternate connection, or both, one
+   * after the other). Returns at once.
    */
   function startReconnect(
     grant: GrantRecord,
@@ -720,6 +1015,7 @@ export const createGrantManager: CreateGrantManager = ({
     refreshToken: Buffer,
     hash: string,
     at: number,
+    which: { primary: boolean; alternate: boolean },
   ): void {
     const found = store.lookupToken(hash, at);
     const wrap = found.status === "live" ? found.entry.wrap : undefined;
@@ -731,6 +1027,25 @@ export const createGrantManager: CreateGrantManager = ({
         ...about(grant),
         reason: "unsealing_failed",
       });
+      return;
+    }
+    if (which.alternate) {
+      // Counted now, so a sign-on that starts meanwhile sees them.
+      connecting += which.primary ? 2 : 1;
+      const task = tracked(
+        scope.runInAsyncScope(
+          reconnectWithAlternate,
+          undefined,
+          grant,
+          state,
+          password,
+          which.primary,
+        ),
+      );
+      if (which.primary) {
+        state.reconnect = task;
+      }
+      state.alternateReconnect = task;
       return;
     }
     // A grant's profile has signed on in this process.
@@ -838,10 +1153,43 @@ export const createGrantManager: CreateGrantManager = ({
       default:
         return INVALID_GRANT;
     }
-    if (reopen) {
-      state.reopenAsked = false;
-      startReconnect(grant, state, refreshToken, hash, at);
-    } else if (open && rotation.status === "rotated") {
+    // The alternate connection, when a statement asked for it. It needs the
+    // primary one open, or reopened by this refresh.
+    let reopenAlternate =
+      state.alternateWanted &&
+      state.alternate?.isOpen !== true &&
+      !state.alternateReconnect &&
+      at >= state.alternateRetryAfter &&
+      (open || reopen);
+    if (
+      reopenAlternate &&
+      openConnections() + connecting + (reopen ? 1 : 0) >=
+        config.oauth.maxConnections
+    ) {
+      // Not a reason to refuse the refresh: the calls that need it say why,
+      // and no `connection_closed` asks for another refresh meanwhile.
+      alternateFailed(
+        grant,
+        state,
+        "at_capacity",
+        ALTERNATE_AT_CAPACITY,
+        RECONNECT_BACKOFF_MS.pre,
+      );
+      reopenAlternate = false;
+    }
+    if (reopen || reopenAlternate) {
+      if (reopen) {
+        state.reopenAsked = false;
+      }
+      if (reopenAlternate) {
+        state.alternateWanted = false;
+      }
+      startReconnect(grant, state, refreshToken, hash, at, {
+        primary: reopen,
+        alternate: reopenAlternate,
+      });
+    }
+    if (!reopen && open && rotation.status === "rotated") {
       void probe(grant);
     }
     return issued(rotation.tokens, at);
@@ -876,6 +1224,24 @@ export const createGrantManager: CreateGrantManager = ({
         state.reopenAsked = true;
       }
       return "connection_closed";
+    }
+    // A statement asked for the alternate connection: wait for the one
+    // being opened, or have the client refresh so that one is.
+    if (state?.alternateWanted || state?.alternateReconnect) {
+      if (state.alternateReconnect) {
+        await settledWithin(state.alternateReconnect, RECONNECT_WAIT_MS);
+      }
+      if (store.get(grant.grantId) !== grant) {
+        return "invalid_token";
+      }
+      if (
+        state.alternateWanted &&
+        state.alternate?.isOpen !== true &&
+        !state.alternateReconnect &&
+        now() >= state.alternateRetryAfter
+      ) {
+        return "connection_closed";
+      }
     }
     grant.lastUsedAt = now();
     return {
@@ -942,14 +1308,92 @@ export const createGrantManager: CreateGrantManager = ({
     }
   }
 
+  /**
+   * Runs `task` on the grant's alternate connection, after the statements
+   * queued on it before. When it is not open, the call fails: during a
+   * cool-down after it failed to open, with the reason; otherwise asking to
+   * retry, and the grant's next `authenticate` asks the client to refresh,
+   * which opens it.
+   */
+  async function runOnAlternate<T>(
+    grantId: GrantId,
+    context: RequestContext | undefined,
+    task: (session: MapepireSession) => Promise<T>,
+  ): Promise<T> {
+    const state = states.get(grantId);
+    if (!state || !store.get(grantId)) {
+      throw new McpError(
+        JsonRpcErrorCode.Unauthorized,
+        "This sign-on has ended. Sign on again.",
+      );
+    }
+    if (!state.alternate?.isOpen && !state.alternateReconnect) {
+      if (state.alternateFailure && now() < state.alternateRetryAfter) {
+        throw new McpError(
+          JsonRpcErrorCode.ServiceUnavailable,
+          state.alternateFailure,
+        );
+      }
+      state.alternateWanted = true;
+      throw new McpError(JsonRpcErrorCode.ServiceUnavailable, ALTERNATE_RETRY);
+    }
+    if (state.alternateStatements > STATEMENT_QUEUE_DEPTH) {
+      throw new McpError(
+        JsonRpcErrorCode.RateLimited,
+        `${STATEMENT_QUEUE_DEPTH} statements are already waiting on this IBM i connection. Retry when they have finished.`,
+      );
+    }
+    state.alternateStatements++;
+    const previous = state.alternateLastStatement;
+    let finished!: () => void;
+    state.alternateLastStatement = new Promise(
+      (resolve) => (finished = resolve),
+    );
+    try {
+      await previous;
+      if (state.alternateReconnect) {
+        await state.alternateReconnect;
+      }
+      const session = state.alternate;
+      if (!session?.isOpen || states.get(grantId) !== state) {
+        throw new McpError(
+          JsonRpcErrorCode.ServiceUnavailable,
+          state.alternateFailure ?? ALTERNATE_UNAVAILABLE,
+        );
+      }
+      logger.debug(
+        { ...context, grantId, job: session.jobName },
+        "Running a statement on the grant's alternate connection",
+      );
+      return await task(session);
+    } finally {
+      state.alternateStatements--;
+      state.alternateLastUsedAt = now();
+      finished();
+    }
+  }
+
+  /** Runs `task` on the connection the call asked for. */
+  function runOn<T>(
+    connection: GrantConnection,
+    grantId: GrantId,
+    context: RequestContext | undefined,
+    task: (session: MapepireSession) => Promise<T>,
+  ): Promise<T> {
+    return connection === "alternate"
+      ? runOnAlternate(grantId, context, task)
+      : runStatement(grantId, context, task);
+  }
+
   function executeQuery<T = unknown>(
     grantId: GrantId,
     query: string,
     params?: BindingValue[],
     context?: RequestContext,
     rowsToFetch?: number,
+    connection: GrantConnection = "primary",
   ): Promise<QueryResult<T>> {
-    return runStatement(grantId, context, async (session) => {
+    return runOn(connection, grantId, context, async (session) => {
       const result = await session.execute<T>(query, params, rowsToFetch);
       if (!result.is_done) {
         await session.closeStatement(result.id);
@@ -964,8 +1408,9 @@ export const createGrantManager: CreateGrantManager = ({
     params?: BindingValue[],
     context?: RequestContext,
     fetchSize: number = DEFAULT_PAGE_SIZE,
+    connection: GrantConnection = "primary",
   ): Promise<PaginatedQueryResult> {
-    return runStatement(grantId, context, async (session) => {
+    return runOn(connection, grantId, context, async (session) => {
       const first = await session.execute(query, params, fetchSize);
       const data = [...(first.data ?? [])];
       let result = first;
@@ -1032,6 +1477,19 @@ export const createGrantManager: CreateGrantManager = ({
       } else if (at - state.lastPingAt >= PING_INTERVAL_MS) {
         state.lastPingAt = at;
         void ping(grant, state, session);
+      }
+    }
+    // Alternate connections close on their own idle time: one that runs with
+    // the user's full authority does not stay open while only the primary
+    // one is used.
+    for (const grant of store.all()) {
+      const state = states.get(grant.grantId);
+      if (
+        state?.alternate?.isOpen &&
+        state.alternateStatements === 0 &&
+        at - state.alternateLastUsedAt >= idleMs
+      ) {
+        void closeAlternate(grant, state, "idle");
       }
     }
   }

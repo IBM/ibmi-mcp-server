@@ -4,15 +4,30 @@
  */
 
 import { Command } from "commander";
-import { withConnection } from "../utils/command-helpers.js";
+import { getFormat, withConnection } from "../utils/command-helpers.js";
 import { ExitCode, ToolError } from "../utils/exit-codes.js";
+import {
+  addBasicQueryOnlyFlags,
+  refuseWithoutFullAccess,
+} from "../utils/basic-query-only.js";
 import type { SdkContext } from "@ibm/ibmi-mcp-server/tools";
 
 export function registerValidateCommand(program: Command): void {
-  program
+  const command = program
     .command("validate <sql>")
-    .description("Validate SQL syntax and verify referenced objects exist")
-    .action(async (sql: string, _opts, cmd: Command) => {
+    .description("Validate SQL syntax and verify referenced objects exist");
+  addBasicQueryOnlyFlags(command).action(
+    async (sql: string, _opts, cmd: Command) => {
+      // QSYS2.PARSE_STATEMENT needs a connection without basic-query-only.
+      if (
+        refuseWithoutFullAccess(
+          getFormat(cmd),
+          cmd.optsWithGlobals(),
+          "validate",
+        )
+      ) {
+        return;
+      }
       await withConnection(cmd, "validate_query", async (_resolved, ctx) => {
         const { validateQueryLogic } =
           await import("@ibm/ibmi-mcp-server/tools");
@@ -99,5 +114,6 @@ export function registerValidateCommand(program: Command): void {
             : undefined,
         };
       });
-    });
+    },
+  );
 }

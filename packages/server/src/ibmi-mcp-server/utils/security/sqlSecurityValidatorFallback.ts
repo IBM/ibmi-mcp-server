@@ -7,11 +7,7 @@
 
 import { logger } from "@/utils/internal/logger.js";
 import { RequestContext } from "@/utils/internal/requestContext.js";
-import {
-  DANGEROUS_OPERATIONS,
-  DANGEROUS_PATTERNS,
-  SecurityValidationResult,
-} from "./sqlSecurityValidator.js";
+import type { SecurityValidationResult } from "./sqlSecurityValidator.js";
 
 /**
  * Regex-based SQL Security Validator Fallback
@@ -72,44 +68,6 @@ export class SqlSecurityValidatorFallback {
       violations,
       validationMethod: "regex",
     };
-  }
-
-  /**
-   * Validate read-only restrictions using regex patterns
-   * @param query - SQL query to validate
-   * @param context - Request context for logging
-   * @returns Security validation result
-   */
-  static validateReadOnly(
-    query: string,
-    context: RequestContext,
-  ): SecurityValidationResult {
-    const violations: string[] = [];
-
-    logger.debug(
-      { ...context },
-      "Using regex fallback for read-only validation",
-    );
-
-    // Check for dangerous operations
-    violations.push(
-      ...this.validateWithRegexList(
-        query,
-        DANGEROUS_OPERATIONS,
-        (op) => new RegExp(`\\b${op}\\b`, "i"),
-        (op) => `Write operation '${op}' detected`,
-      ),
-    );
-
-    // Check for dangerous patterns
-    const normalizedQuery = this.stripSqlLiterals(query);
-    for (const pattern of DANGEROUS_PATTERNS) {
-      if (pattern.test(normalizedQuery)) {
-        violations.push(`Dangerous pattern detected: ${pattern.source}`);
-      }
-    }
-
-    return this.createValidationResult(violations);
   }
 
   /**

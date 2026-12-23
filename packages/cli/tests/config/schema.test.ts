@@ -6,6 +6,27 @@ import {
 } from "../../src/config/schema.js";
 
 describe("SystemConfigSchema", () => {
+  it.each([true, false])(
+    "should refuse readOnly: %s with a message naming basicQueryOnly",
+    (readOnly) => {
+      const result = SystemConfigSchema.safeParse({
+        host: "myhost.com",
+        user: "MYUSER",
+        readOnly,
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues).toEqual([
+          expect.objectContaining({
+            path: ["readOnly"],
+            message:
+              "readOnly was removed in 0.8.0: use basicQueryOnly (default true); the IBM i Mapepire server now refuses anything other than a basic query. See https://ibm-d95bab6e.mintlify.app/migration/basic-query-only",
+          }),
+        ]);
+      }
+    },
+  );
+
   it("should validate a minimal system config", () => {
     const result = SystemConfigSchema.safeParse({
       host: "myhost.com",
@@ -14,7 +35,8 @@ describe("SystemConfigSchema", () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.port).toBe(8076);
-      expect(result.data.readOnly).toBe(false);
+      expect(result.data.basicQueryOnly).toBe(true);
+      expect(result.data.builtinFullAccessTools).toBe(true);
       expect(result.data.timeout).toBe(60);
       expect(result.data.maxRows).toBe(5000);
       expect(result.data.ignoreUnauthorized).toBe(false);
@@ -29,7 +51,8 @@ describe("SystemConfigSchema", () => {
       user: "SVCACCT",
       password: "${PROD_PASSWORD}",
       defaultSchema: "PRODLIB",
-      readOnly: true,
+      basicQueryOnly: false,
+      builtinFullAccessTools: true,
       confirm: true,
       timeout: 30,
       maxRows: 1000,
@@ -38,7 +61,7 @@ describe("SystemConfigSchema", () => {
     });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.readOnly).toBe(true);
+      expect(result.data.basicQueryOnly).toBe(false);
       expect(result.data.port).toBe(8077);
       expect(result.data.tools).toEqual(["./tools/custom.yaml"]);
     }
@@ -117,7 +140,7 @@ describe("CliConfigSchema", () => {
       default: "dev",
       systems: {
         dev: { host: "dev400.com", user: "DEV" },
-        prod: { host: "prod400.com", user: "PROD", readOnly: true },
+        prod: { host: "prod400.com", user: "PROD", basicQueryOnly: false },
       },
     });
     expect(result.success).toBe(true);

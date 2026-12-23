@@ -185,8 +185,6 @@ tools:
         type: string
         description: Schema name (library) to list tables from, e.g., QIWS, QSYS2.
         required: true
-    security:
-      readOnly: true
 
 
 toolsets:

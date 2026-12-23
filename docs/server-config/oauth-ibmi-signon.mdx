@@ -13,7 +13,7 @@ In this example the IBM i is `ibmi.example.com` and you sign in as `ANA`. Replac
 ## What you need
 
 - A machine to run the server: Linux, macOS or Windows with Node.js 22.17 or later. Start with your own computer.
-- [Mapepire](/setup-mapepire) running on the IBM i, reachable from that machine on port `8076`.
+- [Mapepire](/setup-mapepire) 2.6.0 or later running on the IBM i, reachable from that machine on port `8076`. Each person's connection is [basic-query-only](/server-config/basic-query-only) by default, which older versions can't enforce, so their sign-ons are refused. Check with `yum list installed mapepire-server` on the IBM i.
 - An IBM i user profile that doesn't start with `Q` and doesn't have `*ALLOBJ` or `*SECADM` special authority. Those are refused by default. The profile must be able to read its own row in `QSYS2.USER_INFO_BASIC`, which is how the server checks.
 - An AI assistant that can sign in to MCP servers, such as Claude Code or VS Code.
 
@@ -157,6 +157,7 @@ Send them `https://mcp.example.com:3010/mcp` and the [client guide](/clients/ove
 
   Without the admin socket, restart the server instead.
 - **Your own SQL tool files** (loaded with `--tools`) also run as the signed-in person. See [YAML tools](/server-config/oauth-reference#yaml-tools).
+- **Connections are basic-query-only by default:** the IBM i allows only SELECT or WITH over tables and views. A tool whose source sets `basic-query-only: false` runs on a second connection of the person's sign-in, opened on demand; the first call that needs it asks the client to retry. See [Second connection](/server-config/oauth-reference#second-connection).
 - **Not supported:** multi-factor sign-on, unattended agents ([use your identity provider](/server-config/oauth-provider) for those), and more than one IBM i per server.
 
 ## Next steps

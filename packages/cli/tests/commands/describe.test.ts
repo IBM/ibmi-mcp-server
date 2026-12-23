@@ -1,4 +1,15 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import path from "path";
+
+// No config file: systems come from the DB2i_* variables, whatever the
+// developer's own ~/.ibmi/config.yaml says.
+vi.mock("../../src/config/loader.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/config/loader.js")>()),
+  loadConfig: () => ({ systems: {} }),
+}));
+
 import { createProgram } from "../../src/program.js";
 
 describe("ibmi describe command", () => {
@@ -23,6 +34,60 @@ describe("ibmi describe command", () => {
     expect(typeOpt).toBeDefined();
     expect(typeOpt?.defaultValue).toBe("TABLE");
   });
+
+  it.each([
+    ["describe", ["describe", "MYLIB.MYTABLE"]],
+    ["validate", ["validate", "SELECT 1 FROM SYSIBM.SYSDUMMY1"]],
+    ["related", ["related", "MYLIB", "MYTABLE"]],
+  ])(
+    "refuses %s before connecting when the system turns builtinFullAccessTools off",
+    async (command, args) => {
+      const saved = { ...process.env };
+      // No user config: the system comes from the DB2i_* variables.
+      const home = mkdtempSync(path.join(tmpdir(), "ibmi-describe-"));
+      Object.assign(process.env, {
+        HOME: home,
+        DB2i_HOST: "env400.example.com",
+        DB2i_USER: "ENVUSER",
+        DB2i_PASS: "env-pass",
+        IBMI_BUILTIN_FULL_ACCESS_TOOLS: "false",
+      });
+      delete process.env.IBMI_SYSTEM;
+      delete process.env.IBMI_BASIC_QUERY_ONLY;
+      let output = "";
+      const writeErr = process.stderr.write;
+      const writeOut = process.stdout.write;
+      process.stderr.write = ((chunk: string) => {
+        output += String(chunk);
+        return true;
+      }) as typeof process.stderr.write;
+      process.stdout.write = ((chunk: string) => {
+        output += String(chunk);
+        return true;
+      }) as typeof process.stdout.write;
+      const connection = await import("../../src/utils/connection.js");
+      const connect = vi.spyOn(connection, "connectSystem");
+      try {
+        const program = createProgram();
+        program.exitOverride();
+        await program.parseAsync(["node", "ibmi", ...args]);
+      } finally {
+        process.stderr.write = writeErr;
+        process.stdout.write = writeOut;
+        for (const name of Object.keys(process.env)) {
+          if (!(name in saved)) delete process.env[name];
+        }
+        Object.assign(process.env, saved);
+        rmSync(home, { recursive: true, force: true });
+      }
+
+      expect(output).toContain(
+        `ibmi ${command} needs a connection without basic-query-only`,
+      );
+      expect(process.exitCode).toBe(2);
+      expect(connect).not.toHaveBeenCalled();
+    },
+  );
 
   it("should have 1 required argument: objects", () => {
     const program = createProgram();
