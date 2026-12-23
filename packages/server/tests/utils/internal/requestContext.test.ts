@@ -30,5 +30,45 @@ describe("requestContextService", () => {
         requestContextService.createRequestContext(additionalContext);
       expect(context).toMatchObject(additionalContext);
     });
+
+    it("inherits the request id and the caller fields from a parent, but no other field", () => {
+      const parent = requestContextService.createRequestContext({
+        operation: "parent",
+        transport: "http",
+        clientAddress: "192.0.2.10",
+        clientName: "client",
+        mcpMethod: "tools/call",
+        input: { secret: "x" },
+      });
+      const child = requestContextService.createRequestContext({
+        parentContext: parent,
+        operation: "child",
+      });
+      expect(child).toMatchObject({
+        requestId: parent.requestId,
+        operation: "child",
+        transport: "http",
+        clientAddress: "192.0.2.10",
+        clientName: "client",
+        mcpMethod: "tools/call",
+      });
+      expect(child).not.toHaveProperty("input");
+    });
+
+    it("lets the child's own fields win over inherited ones", () => {
+      const child = requestContextService.createRequestContext({
+        parentContext: { requestId: "PARENT01", mcpMethod: "initialize" },
+        mcpMethod: "tools/call",
+      });
+      expect(child.mcpMethod).toBe("tools/call");
+    });
+
+    it("keeps an inherited field the child passes as undefined", () => {
+      const child = requestContextService.createRequestContext({
+        parentContext: { requestId: "PARENT01", clientName: "client" },
+        clientName: undefined,
+      });
+      expect(child.clientName).toBe("client");
+    });
   });
 });

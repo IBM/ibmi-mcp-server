@@ -20,6 +20,7 @@ import {
 } from "@modelcontextprotocol/server/stdio";
 import { logger, RequestContext } from "../../../utils/index.js";
 import { MCP_SPEC_VERSION } from "../../constants.js";
+import { logProtocolError } from "../../protocolLogging.js";
 
 /**
  * Serves MCP over `process.stdin` / `process.stdout`.
@@ -40,10 +41,7 @@ export function startStdioTransport(
 
   const handle = serveStdio(createServerInstance, {
     onerror: (error) =>
-      logger.warning(
-        { ...context, err: error },
-        "Stdio transport reported an error.",
-      ),
+      logProtocolError(error, context, "Stdio transport reported an error."),
   });
 
   logger.info(context, "MCP Server listening via stdio transport.");
