@@ -244,6 +244,28 @@ export function renderError(
 // Multi-system output
 // =============================================================================
 
+// Reserve one alias across the whole result so a later row cannot overwrite it.
+function systemRowFormatter(
+  results: MultiSystemResult[],
+  key: "SYSTEM" | "_system",
+) {
+  const columns = new Set<string>();
+  for (const result of results) {
+    for (const row of result.data) {
+      for (const name of Object.keys(row)) columns.add(name);
+    }
+  }
+  const base = key === "SYSTEM" ? "QUERY_SYSTEM" : "_query_system";
+  let alias = base;
+  for (let n = 2; columns.has(alias); n++) alias = `${base}_${n}`;
+
+  return (system: string, row: Record<string, unknown>) => {
+    if (!Object.hasOwn(row, key)) return { [key]: system, ...row };
+    const { [key]: value, ...rest } = row;
+    return { [key]: system, [alias]: value, ...rest };
+  };
+}
+
 /**
  * Render results from multiple systems.
  * Prepends a SYSTEM column to every row so results are distinguishable.
@@ -252,14 +274,14 @@ export function renderMultiSystemOutput(
   results: MultiSystemResult[],
   format: OutputFormat,
 ): void {
-  // Merge all rows with SYSTEM column prepended
+  const formatRow = systemRowFormatter(results, "SYSTEM");
   const merged: Record<string, unknown>[] = [];
   for (const r of results) {
     if (r.error) {
       merged.push({ SYSTEM: r.system, ERROR: r.error });
     } else {
       for (const row of r.data) {
-        merged.push({ SYSTEM: r.system, ...row });
+        merged.push(formatRow(r.system, row));
       }
     }
   }
@@ -349,6 +371,7 @@ function renderMultiSystemFooter(results: MultiSystemResult[]): void {
  * Render multi-system NDJSON. Each row gets a _system field.
  */
 export function renderMultiSystemNdjson(results: MultiSystemResult[]): void {
+  const formatRow = systemRowFormatter(results, "_system");
   for (const r of results) {
     if (r.error) {
       writeOutput(
@@ -356,7 +379,7 @@ export function renderMultiSystemNdjson(results: MultiSystemResult[]): void {
       );
     } else {
       for (const row of r.data) {
-        writeOutput(JSON.stringify({ _system: r.system, ...row }) + "\n");
+        writeOutput(JSON.stringify(formatRow(r.system, row)) + "\n");
       }
     }
   }
