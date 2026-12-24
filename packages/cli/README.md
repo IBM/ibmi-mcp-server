@@ -95,7 +95,7 @@ ibmi sql "SELECT JOB_NAME FROM TABLE(QSYS2.ACTIVE_JOB_INFO())" --system dev,prod
 ibmi sql "SELECT * FROM QSYS2.SYSTEM_STATUS_INFO" --system dev,prod --stream
 ```
 
-Each row includes a `SYSTEM` column. JSON output includes a `systems` array with per-system row counts, timing, and errors. If one system is unreachable, its results appear as an error row without affecting the others, and the command exits with code `1`. A system whose result was cut at the row limit has `"hasMore": true` in its `systems` entry and `(truncated)` in the table footer. `--watch` is not supported with multiple systems.
+Each row includes a `SYSTEM` column. If a query also returns `SYSTEM`, its value appears in `QUERY_SYSTEM`. Streaming output uses `_system` and `_query_system` instead. If the alias is taken, the CLI appends `_2`, `_3`, and so on until it finds a name unused across all systems. JSON output includes a `systems` array with per-system row counts, timing, and errors. If one system is unreachable, its results appear as an error row without affecting the others, and the command exits with code `1`. A system whose result was cut at the row limit has `"hasMore": true` in its `systems` entry and `(truncated)` in the table footer. `--watch` is not supported with multiple systems.
 
 If any target system has `confirm: true`, the CLI asks once for all of them (`Execute on [dev, prod]? (y/N)`). Without a terminal it does not run: pass `--yes`, or the command fails with exit code `2`.
 

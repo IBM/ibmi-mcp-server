@@ -277,6 +277,67 @@ describe("--format validation", () => {
   });
 });
 
+describe("multi-system query columns named SYSTEM", () => {
+  it("keeps source names and query values in CSV", () => {
+    const results = ["east", "west"].map((system) => ({
+      system,
+      host: system + ".example",
+      data: [{ SYSTEM: "billing" }],
+      rowCount: 1,
+      elapsedMs: 1,
+    }));
+
+    renderMultiSystemOutput(results, "csv");
+    expect(stdoutOutput.trim().split("\n")).toEqual([
+      "SYSTEM,QUERY_SYSTEM",
+      "east,billing",
+      "west,billing",
+    ]);
+    expect(results[0]?.data[0]).toEqual({ SYSTEM: "billing" });
+  });
+
+  it("preserves a query column named _system in NDJSON", () => {
+    renderMultiSystemNdjson([
+      {
+        system: "east",
+        host: "a",
+        data: [{ _system: "billing" }],
+        rowCount: 1,
+        elapsedMs: 1,
+      },
+    ]);
+    expect(JSON.parse(stdoutOutput)).toEqual({
+      _system: "east",
+      _query_system: "billing",
+    });
+  });
+
+  it("chooses one unused alias across all systems, even for null values", () => {
+    const results = [
+      {
+        system: "east",
+        host: "a",
+        data: [{ SYSTEM: null }],
+        rowCount: 1,
+        elapsedMs: 1,
+      },
+      {
+        system: "west",
+        host: "b",
+        data: [{ SYSTEM: 0, QUERY_SYSTEM: 1 }],
+        rowCount: 1,
+        elapsedMs: 1,
+      },
+    ];
+
+    renderMultiSystemOutput(results, "json");
+    expect(JSON.parse(stdoutOutput).data).toEqual([
+      { SYSTEM: "east", QUERY_SYSTEM_2: null },
+      { SYSTEM: "west", QUERY_SYSTEM_2: 0, QUERY_SYSTEM: 1 },
+    ]);
+  });
+});
+
 describe("renderMultiSystemOutput — JSON format", () => {
   it("should produce JSON envelope with ok:true, data with SYSTEM column, systems array, and meta", () => {
     const results = [
