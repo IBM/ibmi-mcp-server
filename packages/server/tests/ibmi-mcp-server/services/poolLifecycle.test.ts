@@ -563,41 +563,63 @@ describe("query timeout – settles everything", () => {
     const error = await paged;
     expect(error.code).toBe(JsonRpcErrorCode.Timeout);
     expect(error.message).toMatch(/timed out after 1000ms/);
-    expect(sources.mapepirePool("src")).toBeNull();
+    expect(sources.mapepirePool("src")).not.toBeNull();
 
     await flush();
     expect(queriesHeldByMapepire()).toHaveLength(0);
   });
 
-  it("rejects the other requests on the pool before recycling it", async () => {
+  it("closes the pool when its last connection times out", async () => {
     const end = vi.spyOn(Pool.prototype, "end");
     const sources = await newSource();
     await run(sources);
+    const pool = sources.mapepirePool("src")!;
+    const jobs = (
+      pool as unknown as { jobs: Array<{ close: () => Promise<void> }> }
+    ).jobs;
+    await jobs[1]!.close();
 
-    reply.mockImplementationOnce(pending).mockImplementationOnce(pending);
-    const first = failure(run(sources, "CALL HANGS()"));
-    await vi.advanceTimersByTimeAsync(500);
-    const second = failure(run(sources, "SELECT 2"));
-    await vi.advanceTimersByTimeAsync(501);
+    reply.mockImplementationOnce(pending);
+    const timedOut = failure(run(sources, "CALL HANGS()"));
+    await vi.advanceTimersByTimeAsync(1_001);
 
-    expect((await first).code).toBe(JsonRpcErrorCode.Timeout);
-    // Settled now, 499 ms before its own timeout, not left pending on a
-    // pool whose connections are gone
-    const cancelled = await second;
-    expect(cancelled.code).toBe(JsonRpcErrorCode.ServiceUnavailable);
-    expect(cancelled.message).toMatch(/cancelled.*timed out/i);
-    // It was sent, so the client is not told to simply run it again
-    expect(cancelled.message).toMatch(/may or may not have completed/);
-    expect(cancelled.message).not.toMatch(/retry/i);
+    expect((await timedOut).code).toBe(JsonRpcErrorCode.Timeout);
     expect(end).toHaveBeenCalledTimes(1);
+    expect(sources.mapepirePool("src")).toBeNull();
 
-    // The pool re-created for the next request is not touched by the timer
-    // of the cancelled one
     expect((await run(sources, "SELECT 3")).success).toBe(true);
     const recreated = sources.mapepirePool("src");
     await vi.advanceTimersByTimeAsync(2_000);
     expect(sources.mapepirePool("src")).toBe(recreated);
     expect(end).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a statement on another connection running when one statement times out", async () => {
+    const end = vi.spyOn(Pool.prototype, "end");
+    const sources = await newSource();
+    await run(sources);
+    const pool = sources.mapepirePool("src");
+
+    let finishOther!: () => void;
+    reply.mockImplementationOnce(pending).mockImplementationOnce(
+      (request) =>
+        new Promise((resolve) => {
+          finishOther = () => resolve(defaultReply(request));
+        }),
+    );
+
+    const timedOut = failure(run(sources, "CALL GENERATE_SQL()"));
+    await vi.advanceTimersByTimeAsync(500);
+    const other = run(sources, "SELECT 2");
+    await vi.advanceTimersByTimeAsync(501);
+
+    expect((await timedOut).code).toBe(JsonRpcErrorCode.Timeout);
+    expect(end).not.toHaveBeenCalled();
+    expect(sources.mapepirePool("src")).toBe(pool);
+
+    finishOther();
+    expect((await other).success).toBe(true);
+    expect(end).not.toHaveBeenCalled();
   });
 
   it("rejects requests in flight when their pool is closed", async () => {

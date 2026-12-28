@@ -177,11 +177,13 @@ describe("a pool shared by several callers", () => {
     expect(MockPool).toHaveBeenCalledTimes(1);
   });
 
-  it("closes the whole pool when no connection answered meanwhile", async () => {
+  it("closes only the slow connection when another connection is still in the pool", async () => {
     vi.useFakeTimers();
     config.poolTimeouts.queryTimeoutMs = 1_000;
+    const slow = fakeJob(never);
+    const other = fakeJob(ok);
     const end = vi.fn();
-    pools.push({ jobs: [fakeJob(never), fakeJob(ok)], end });
+    pools.push({ jobs: [slow, other], end });
     const pool = new TestPool();
     await pool.register(CONFIG);
 
@@ -189,10 +191,15 @@ describe("a pool shared by several callers", () => {
     await vi.advanceTimersByTimeAsync(1_001);
 
     expect((await timedOut).code).toBe(JsonRpcErrorCode.Timeout);
-    expect(end).toHaveBeenCalled();
+    expect(slow.close).toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
+    await expect(pool.run("VALUES 2")).resolves.toMatchObject({
+      data: [{ A: 1 }],
+    });
+    expect(other.query).toHaveBeenCalledTimes(1);
   });
 
-  it("closes the whole pool when only the statement's own first page answered", async () => {
+  it("closes only the paged connection when its later page times out", async () => {
     vi.useFakeTimers();
     config.poolTimeouts.queryTimeoutMs = 1_000;
     // The first page arrives after 300 ms, the next one never does
@@ -205,13 +212,30 @@ describe("a pool shared by several callers", () => {
           ),
         ),
     );
+    const other = fakeJob(ok);
     const end = vi.fn();
-    pools.push({ jobs: [paged, fakeJob(ok)], end });
+    pools.push({ jobs: [paged, other], end });
     const pool = new TestPool();
     await pool.register(CONFIG);
 
     const timedOut = failure(pool.runPaginated("SELECT * FROM BIG"));
     await vi.advanceTimersByTimeAsync(1_301);
+
+    expect((await timedOut).code).toBe(JsonRpcErrorCode.Timeout);
+    expect(paged.close).toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
+  });
+
+  it("closes the whole pool when its last connection times out", async () => {
+    vi.useFakeTimers();
+    config.poolTimeouts.queryTimeoutMs = 1_000;
+    const end = vi.fn();
+    pools.push({ jobs: [fakeJob(never)], end });
+    const pool = new TestPool();
+    await pool.register(CONFIG);
+
+    const timedOut = failure(pool.run("CALL SLOW()"));
+    await vi.advanceTimersByTimeAsync(1_001);
 
     expect((await timedOut).code).toBe(JsonRpcErrorCode.Timeout);
     expect(end).toHaveBeenCalled();
