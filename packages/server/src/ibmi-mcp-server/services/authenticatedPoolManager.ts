@@ -221,6 +221,7 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
     context?: RequestContext,
     securityConfig?: SqlToolSecurityConfig,
     rowsToFetch?: number,
+    queryTimeoutMs?: number,
   ): Promise<QueryResult<T>> {
     const operationContext =
       context ||
@@ -260,6 +261,7 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
           operationContext,
           securityConfig,
           rowsToFetch,
+          queryTimeoutMs,
         );
 
         logger.debug(
@@ -299,6 +301,7 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
     context?: RequestContext,
     fetchSize?: number,
     securityConfig?: SqlToolSecurityConfig,
+    queryTimeoutMs?: number,
   ) {
     const operationContext =
       context ||
@@ -327,6 +330,7 @@ export class AuthenticatedPoolManager extends BaseConnectionPool<string> {
           operationContext,
           fetchSize,
           securityConfig,
+          queryTimeoutMs,
         );
       },
       {

@@ -167,6 +167,7 @@ interface PoolLease {
   /** Rejects when the request times out or its pool is closed under it */
   cancelled: Promise<never>;
   cancel: (reason: McpError) => void;
+  queryTimeoutMs?: number;
 }
 
 /**
@@ -222,8 +223,6 @@ export interface PoolInstanceState {
   healthStatus: PoolHealthStatus;
   config: PoolConnectionConfig;
   lastActivityAt: Date;
-  /** When a call on `pool` last returned (Date.now()) */
-  lastAnswerAt?: number;
   /** Cancels each request currently running on `pool`, by its connection */
   inFlight: Map<(reason: McpError) => void, MapepireJob>;
   /** The initialization in progress, shared by the requests waiting for it */
@@ -732,6 +731,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     sql: string,
     params: BindingValue[] | undefined,
     context: RequestContext,
+    queryTimeoutMs?: number,
   ): Promise<PoolLease> {
     for (let attempt = 1; ; attempt++) {
       const poolState = this.pools.get(poolId);
@@ -792,6 +792,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
           query,
           cancelled,
           cancel,
+          queryTimeoutMs,
         };
       }
 
@@ -828,9 +829,16 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     params: BindingValue[] | undefined,
     context: RequestContext,
     first: (lease: PoolLease) => Promise<R>,
+    queryTimeoutMs?: number,
   ): Promise<{ lease: PoolLease; result: R }> {
     for (let attempt = 1; ; attempt++) {
-      const lease = await this.openQuery(poolId, sql, params, context);
+      const lease = await this.openQuery(
+        poolId,
+        sql,
+        params,
+        context,
+        queryTimeoutMs,
+      );
       try {
         const result = await this.settle(poolId, lease, first(lease), context);
         return { lease, result };
@@ -856,8 +864,8 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
    * mapepire never settles a call whose connection hangs or whose pool is
    * closed, so the call is raced against the request being cancelled, and a
    * timer cancels the request when the call exceeds the query timeout
-   * (queryTimeoutMs <= 0 disables the timer). After a timeout the pool is
-   * closed so the next request re-initializes it.
+   * (queryTimeoutMs <= 0 disables the timer). After a timeout the connection
+   * that ran the statement is closed.
    */
   private async settle<T>(
     poolId: TId,
@@ -865,10 +873,8 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     call: Promise<T>,
     context: RequestContext,
   ): Promise<T> {
-    const timeoutMs = config.poolTimeouts.queryTimeoutMs;
-    // Answers to this request's own earlier calls (a page, say) do not show
-    // that the network is up now
-    const callStartedAt = Date.now();
+    const timeoutMs =
+      lease.queryTimeoutMs ?? config.poolTimeouts.queryTimeoutMs;
     const timer =
       timeoutMs > 0
         ? setTimeout(() => {
@@ -879,14 +885,9 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
                 { poolId: this.describePool(poolId), timeoutMs },
               ),
             );
-            // Another connection answered while this statement ran, so the
-            // network is up and the statement is only slow: the pool loses
-            // just this connection, and the statements on the others, which
-            // belong to other callers, carry on.
             if (
               !lease.pool.onQueryTimeout &&
               lease.state.pool === lease.pool &&
-              (lease.state.lastAnswerAt ?? 0) > callStartedAt &&
               jobsOf(lease.pool).some(
                 (job) =>
                   job !== lease.job &&
@@ -926,9 +927,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
         : undefined;
 
     try {
-      const result = await Promise.race([call, lease.cancelled]);
-      lease.state.lastAnswerAt = Date.now();
-      return result;
+      return await Promise.race([call, lease.cancelled]);
     } finally {
       clearTimeout(timer);
     }
@@ -1087,6 +1086,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     context?: RequestContext,
     securityConfig?: SqlToolSecurityConfig,
     rowsToFetch?: number,
+    queryTimeoutMs?: number,
   ): Promise<QueryResult<T>> {
     const operationContext =
       context ||
@@ -1168,6 +1168,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
             (rowsToFetch !== undefined
               ? started.query.execute(rowsToFetch)
               : started.query.execute()) as Promise<QueryResult<T>>,
+          queryTimeoutMs,
         );
         lease.state.healthStatus = "healthy";
         await this.closeQuery(poolId, lease, operationContext);
@@ -1208,6 +1209,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
     context?: RequestContext,
     fetchSize: number = DEFAULT_PAGE_SIZE,
     securityConfig?: SqlToolSecurityConfig,
+    queryTimeoutMs?: number,
   ): Promise<{
     data: unknown[];
     success: boolean;
@@ -1251,6 +1253,7 @@ export abstract class BaseConnectionPool<TId extends string | symbol = string> {
           params,
           operationContext,
           (opened) => opened.query.execute(fetchSize),
+          queryTimeoutMs,
         );
         const lease = started.lease;
 

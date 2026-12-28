@@ -262,6 +262,7 @@ export class SourceManager extends BaseConnectionPool<string> {
     context?: RequestContext,
     securityConfig?: SqlToolSecurityConfig,
     rowsToFetch?: number,
+    queryTimeoutMs?: number,
   ): Promise<QueryResult<T>> {
     return super.executeQuery<T>(
       sourceName,
@@ -270,6 +271,7 @@ export class SourceManager extends BaseConnectionPool<string> {
       context,
       securityConfig,
       rowsToFetch,
+      queryTimeoutMs,
     );
   }
 
@@ -290,6 +292,7 @@ export class SourceManager extends BaseConnectionPool<string> {
     context?: RequestContext,
     fetchSize?: number,
     securityConfig?: SqlToolSecurityConfig,
+    queryTimeoutMs?: number,
   ) {
     return super.executeQueryWithPagination(
       sourceName,
@@ -298,6 +301,7 @@ export class SourceManager extends BaseConnectionPool<string> {
       context,
       fetchSize,
       securityConfig,
+      queryTimeoutMs,
     );
   }
 

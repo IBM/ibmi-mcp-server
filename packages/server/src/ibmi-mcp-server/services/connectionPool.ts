@@ -179,6 +179,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
     params?: BindingValue[],
     context?: RequestContext,
     fetchSize?: number,
+    queryTimeoutMs?: number,
   ): Promise<{
     data: unknown[];
     success: boolean;
@@ -201,6 +202,8 @@ export class IBMiConnectionPool extends BaseConnectionPool<
       params,
       operationContext,
       fetchSize,
+      undefined,
+      queryTimeoutMs,
     );
   }
 
@@ -213,6 +216,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
     params?: BindingValue[],
     context?: RequestContext,
     rowsToFetch?: number,
+    queryTimeoutMs?: number,
   ): Promise<QueryResult<unknown>> {
     const operationContext =
       context ||
@@ -229,6 +233,7 @@ export class IBMiConnectionPool extends BaseConnectionPool<
       operationContext,
       undefined,
       rowsToFetch,
+      queryTimeoutMs,
     );
   }
 

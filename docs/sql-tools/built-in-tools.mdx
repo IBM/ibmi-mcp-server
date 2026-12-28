@@ -294,6 +294,8 @@ Generate the SQL DDL statement for an IBM i database object. Use this to see the
 
 **Catalog procedure:** `QSYS2.GENERATE_SQL`
 
+The call waits 120 seconds, or `MCP_POOL_QUERY_TIMEOUT_MS` when that value is longer. Setting `MCP_POOL_QUERY_TIMEOUT_MS=0` disables the timeout. A timeout closes only the connection that ran `GENERATE_SQL` when the pool still has another connection. Built-in sign-on still uses its fixed 120 second statement timeout.
+
 #### Parameters
 
 | Name | Type | Required | Default | Description |
