@@ -336,6 +336,31 @@ describe("TableFormatter - NULL Handling", () => {
     });
   });
 
+  describe("BigInt values", () => {
+    it("should keep a bigint inside an array exact", () => {
+      const table = formatter.format([{ IDS: [9007199254740993n] }]);
+
+      expect(table).toContain('["9007199254740993"]');
+    });
+
+    it("should still render the whole table when one cell holds a bigint array", () => {
+      const table = formatter.format([
+        { ID: 1, IDS: [9007199254740993n] },
+        { ID: 2, IDS: [1, 2] },
+      ]);
+
+      expect(table).toContain("9007199254740993");
+      expect(table).toContain("[1,2]");
+    });
+
+    it("should keep a bigint inside an object exact", () => {
+      const table = formatter.format([{ CELL: { id: 9007199254740993n } }]);
+
+      expect(table).toContain("9007199254740993");
+      expect(table).not.toContain("[Object]");
+    });
+  });
+
   describe("Cell content that would break the table", () => {
     const data = [{ CMD: "A | B", TXT: "line1\nline2\r\nline3" }];
 
