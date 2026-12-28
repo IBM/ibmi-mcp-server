@@ -13,6 +13,7 @@ import type { ContentBlock } from "@modelcontextprotocol/server";
 import { JsonRpcErrorCode, McpError } from "../../types-global/errors.js";
 import type { RequestContext } from "../../utils/index.js";
 import { logger } from "../../utils/internal/logger.js";
+import { config } from "@/config/index.js";
 import { executeQueryWithPagination } from "../services/queryRouter.js";
 import { defineTool } from "../../mcp-server/tools/utils/tool-factory.js";
 import type { SdkContext } from "../../mcp-server/tools/utils/types.js";
@@ -41,6 +42,14 @@ export const OBJECT_TYPES = [
   "VIEW",
   "XSR",
 ] as const;
+
+const GENERATE_SQL_TIMEOUT_MS = 120_000;
+
+function describeSqlTimeoutMs(): number {
+  const configured = config.poolTimeouts.queryTimeoutMs;
+  if (configured <= 0) return 0;
+  return Math.max(configured, GENERATE_SQL_TIMEOUT_MS);
+}
 
 // =============================================================================
 // Schemas
@@ -148,7 +157,7 @@ async function generateSqlLogic(
       sql,
       [params.object_name, params.object_library, params.object_type],
       appContext,
-      { rowsToFetch: 500 }, // Fetch 500 rows at a time
+      { rowsToFetch: 500, queryTimeoutMs: describeSqlTimeoutMs() },
     );
 
     const executionTime = Date.now() - startTime;

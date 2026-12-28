@@ -13,7 +13,7 @@ Opening a connection to an IBM i takes time: about a second for the Mapepire dae
 
 A session on a Mapepire system holds a pool of SQL jobs, so that commands started at the same time, such as the parallel tool calls of an agent or the commands of several users on one server, run side by side instead of waiting for each other. The session starts with one job and opens another one when a command arrives while every job is busy, up to four jobs (`IBMI_SESSION_POOL_SIZE` changes this). A command that finds every job busy waits up to 5 seconds for a job being opened for it, and after that for a busy one.
 
-When a statement times out, the session closes the job it ran on, which ends the statement on the IBM i, and the commands on the other jobs carry on. When no other job answered while that statement ran, the connection itself may be lost, so the session closes all its jobs, and the next command opens new ones.
+When a statement times out, the session closes the job it ran on, which ends the statement on the IBM i, and the commands on the other jobs carry on. When that was the last usable job, the pool closes all its jobs, and the next command opens new ones.
 
 A command you stop with Ctrl+C while its statement runs leaves that statement running on its job until it ends or runs longer than the system's `timeout` (60 seconds by default; `MCP_POOL_QUERY_TIMEOUT_MS` in the environment overrides it). The other jobs stay free for other commands.
 

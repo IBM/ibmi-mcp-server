@@ -941,6 +941,14 @@ export interface QueryRouteOptions {
   securityConfig?: SqlToolSecurityConfig;
   /** Rows per fetch: the one page of `executeQuery`, each page of the paginated form. */
   rowsToFetch?: number;
+  /**
+   * Query timeout for this statement, in milliseconds. Unset uses
+   * `MCP_POOL_QUERY_TIMEOUT_MS`. `0` disables the timeout. Built-in OAuth
+   * abandons a statement after a fixed 120 seconds and ignores this field.
+   * The CLI session executor also ignores this field and uses the system's
+   * `timeout`.
+   */
+  queryTimeoutMs?: number;
 }
 
 /** The part of the grant manager the query router calls. */

@@ -147,7 +147,7 @@ export async function executeQuery<T = unknown>(
   context?: RequestContext,
   options: PoolRouteOptions = {},
 ): Promise<QueryResult<T>> {
-  const { source, securityConfig, rowsToFetch } = options;
+  const { source, securityConfig, rowsToFetch, queryTimeoutMs } = options;
   validate(query, options, context);
 
   if (config.oauth.builtin) {
@@ -173,7 +173,7 @@ export async function executeQuery<T = unknown>(
       query,
       params,
       context,
-      ...given(rowsToFetch),
+      ...given(rowsToFetch, queryTimeoutMs),
     ) as Promise<QueryResult<T>>;
   }
   const ibmiToken = authContext.getStore()?.authInfo.ibmiToken;
@@ -183,8 +183,7 @@ export async function executeQuery<T = unknown>(
       query,
       params,
       context,
-      securityConfig,
-      rowsToFetch,
+      ...given(securityConfig, rowsToFetch, queryTimeoutMs),
     );
   }
   return (options.sourceManager ?? SourceManager.getInstance()).executeQuery<T>(
@@ -192,7 +191,7 @@ export async function executeQuery<T = unknown>(
     query,
     params,
     context,
-    ...given(securityConfig, rowsToFetch),
+    ...given(securityConfig, rowsToFetch, queryTimeoutMs),
   );
 }
 
@@ -209,7 +208,7 @@ export async function executeQueryWithPagination(
   context?: RequestContext,
   options: PoolRouteOptions = {},
 ): Promise<PaginatedQueryResult> {
-  const { source, securityConfig, rowsToFetch } = options;
+  const { source, securityConfig, rowsToFetch, queryTimeoutMs } = options;
   validate(query, options, context);
 
   if (config.oauth.builtin) {
@@ -235,7 +234,7 @@ export async function executeQueryWithPagination(
       query,
       params,
       context,
-      ...given(rowsToFetch),
+      ...given(rowsToFetch, queryTimeoutMs),
     );
   }
   const ibmiToken = authContext.getStore()?.authInfo.ibmiToken;
@@ -245,8 +244,7 @@ export async function executeQueryWithPagination(
       query,
       params,
       context,
-      rowsToFetch,
-      securityConfig,
+      ...given(rowsToFetch, securityConfig, queryTimeoutMs),
     );
   }
   return (
@@ -256,7 +254,6 @@ export async function executeQueryWithPagination(
     query,
     params,
     context,
-    rowsToFetch,
-    securityConfig,
+    ...given(rowsToFetch, securityConfig, queryTimeoutMs),
   );
 }

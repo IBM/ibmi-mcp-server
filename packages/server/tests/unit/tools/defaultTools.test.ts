@@ -62,6 +62,10 @@ vi.mock("../../../src/config/index.js", () => ({
     },
     // Not the built-in OAuth sign-on: statements go to the service pool.
     oauth: { builtin: false },
+    poolTimeouts: {
+      queryTimeoutMs: 30_000,
+      idleTimeoutMs: 0,
+    },
   },
 }));
 
@@ -1864,7 +1868,48 @@ describe("Default Tools - describe_sql_object", () => {
       ["V", "MYLIB", "VIEW"],
       context,
       500,
+      120_000,
     );
+  });
+
+  it("should keep GENERATE_SQL on a longer pool timeout, and honor a disabled timeout", async () => {
+    const { generateSqlTool } =
+      await import("../../../src/ibmi-mcp-server/tools/generateSql.tool.js");
+    const { config } = await import("../../../src/config/index.js");
+
+    mockExecuteQuery.mockResolvedValue(
+      createMockQueryResult([{ SRCDTA: "CREATE TABLE MYLIB.T (ID INT);" }]),
+    );
+
+    config.poolTimeouts.queryTimeoutMs = 180_000;
+    await generateSqlTool.logic(
+      { object_name: "T", object_library: "MYLIB", object_type: "TABLE" },
+      context,
+      mockSdkContext,
+    );
+    expect(mockExecuteQuery).toHaveBeenLastCalledWith(
+      expect.stringContaining("CALL QSYS2.GENERATE_SQL"),
+      ["T", "MYLIB", "TABLE"],
+      context,
+      500,
+      180_000,
+    );
+
+    config.poolTimeouts.queryTimeoutMs = 0;
+    await generateSqlTool.logic(
+      { object_name: "T", object_library: "MYLIB", object_type: "TABLE" },
+      context,
+      mockSdkContext,
+    );
+    expect(mockExecuteQuery).toHaveBeenLastCalledWith(
+      expect.stringContaining("CALL QSYS2.GENERATE_SQL"),
+      ["T", "MYLIB", "TABLE"],
+      context,
+      500,
+      0,
+    );
+
+    config.poolTimeouts.queryTimeoutMs = 30_000;
   });
 
   it("should reject an unsupported object_type", async () => {
