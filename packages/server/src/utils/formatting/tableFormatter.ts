@@ -848,15 +848,30 @@ export class TableFormatter {
     if (typeof value === "bigint") return value.toString();
     if (typeof value === "symbol") return value.toString();
     if (typeof value === "function") return "[Function]";
-    if (Array.isArray(value)) return JSON.stringify(value);
+    if (Array.isArray(value)) return this.stringifyJson(value);
     if (typeof value === "object") {
       try {
-        return JSON.stringify(value);
+        return this.stringifyJson(value);
       } catch {
         return "[Object]";
       }
     }
     return "[Unknown]";
+  }
+
+  /**
+   * Serialize a nested value to JSON, keeping bigint values exact.
+   *
+   * JSON.stringify throws on a bigint ("Do not know how to serialize a
+   * BigInt"), so one cell holding a 64-bit identifier would otherwise lose the
+   * whole table. Bigints are written as their decimal string, the same way a
+   * scalar bigint is displayed, so nothing is rounded.
+   * @private
+   */
+  private stringifyJson(value: unknown): string {
+    return JSON.stringify(value, (_key: string, item: unknown) =>
+      typeof item === "bigint" ? item.toString() : item,
+    );
   }
 }
 
